@@ -20,6 +20,17 @@
 // type the client does not draw is blocked, and its submit is refused
 // before the transport is called (ADR-0001, Decisions 7 and 10).
 //
+// A draft (ADR-0001, Decision 12) is off unless the host passes
+// `drafts: true`. It re-presents the drawn screen against what the visitor
+// has typed but not sent: every secret question on the drawn screen, at any
+// depth, is left out of it before the transport is called, one is in flight
+// at a time and the latest asked for wins, and its answer replaces the drawn
+// screen with the status, the Journey and the screen key unchanged. It is
+// not a move: it never sets `pending`, never blocks a submit or a back, and
+// a move made while it is in flight wins over its answer. A draft that fails
+// is dropped without an error; one answered `DRAFT_NOT_SUPPORTED` turns
+// drafts off for that Journey.
+//
 // It is internal to the core: the entry point does not export it.
 
 import type { JourneyElement } from "./elements.generated.js";
@@ -92,6 +103,8 @@ export interface JourneyMachineOptions {
   draws: Iterable<string>;
   /** How a waiting answer is polled; each field has a default. */
   polling?: PollingOptions;
+  /** Off unless true: whether `draft` asks the server at all (ADR-0001, Decision 12). */
+  drafts?: boolean;
 }
 
 /** How a waiting answer is polled (ADR-0001, Decision 14). */
@@ -139,6 +152,18 @@ export interface JourneyMachine {
   submit(outcome: string, responses: Responses): Promise<void>;
   /** Goes back from the drawn screen; ignored unless its `moves.back` is true and nothing is in flight. */
   back(): Promise<void>;
+  /**
+   * Re-presents the drawn screen against `responses`, what the visitor has
+   * typed but not sent (ADR-0001, Decision 12). Ignored unless the host
+   * turned drafts on, the transport has a `draft`, a screen is drawn and no
+   * move is in flight, and for a Journey that answered `DRAFT_NOT_SUPPORTED`.
+   * The response of every secret question on the drawn screen is left out
+   * before the transport is called. While a draft is in flight, a call is
+   * held and only the latest held is sent, once the first settles. The
+   * answer, a screen of the same key, replaces the drawn one; it steps
+   * nothing, and nothing is answered to the visitor when it fails.
+   */
+  draft(responses: Responses): Promise<void>;
   /**
    * Stops polling, as while the page is hidden or the app is in the
    * background: a scheduled poll is cancelled and none is scheduled until
@@ -206,6 +231,21 @@ export function createJourneyMachine(options: JourneyMachineOptions): JourneyMac
   // A resume made while nothing subscribed owes its one read to the next
   // subscriber, which would otherwise wait out a whole hint.
   let readOwed = false;
+  // The draft (ADR-0001, Decision 12). It is sent through its own path, not
+  // through `call`: it never sets `pending` and never takes a token, so a
+  // move is never held behind it, and the token it reads when it is sent
+  // tells it on settling whether a move, a read, a start or a resume has
+  // been made since, in which case its answer is dropped.
+  const drafts = options.drafts === true;
+  // The Journey that answered `DRAFT_NOT_SUPPORTED`: drafts stay off for it,
+  // and a Journey started or resumed under another id has them again.
+  let draftsRefused: string | null = null;
+  // The chain of drafts in flight, if any, and the latest draft asked for
+  // while it was: its body, the secrets already out, and the token in force
+  // when it was asked for. Only the body of the one held is kept, never
+  // what the host handed a call.
+  let drafting: Promise<void> | null = null;
+  let held: { body: Responses; token: number } | null = null;
 
   function set(next: Partial<JourneySnapshot>): void {
     snapshot = Object.freeze({ ...snapshot, ...next });
@@ -366,6 +406,80 @@ export function createJourneyMachine(options: JourneyMachineOptions): JourneyMac
     });
   }
 
+  /** The drawn screen, when a draft may be sent from it; null otherwise. */
+  function draftable(): JourneyScreenAnswer | null {
+    const { journey, answer, status, pending } = snapshot;
+    if (!drafts || typeof transport.draft !== "function") return null;
+    if (journey === null || journey === draftsRefused || pending || status !== "screen") {
+      return null;
+    }
+    if (answer === null || !isScreen(answer) || screenKey(answer) === null) return null;
+    return answer;
+  }
+
+  /** `responses` without the response of any secret question on `screen`, at any depth. */
+  function draftOf(responses: Responses, screen: JourneyScreenAnswer): Responses {
+    return withoutSecrets(responses, screen.elements);
+  }
+
+  /** Sends `body` as a draft of the drawn `screen`, then the latest held draft, if any. */
+  function sendDraft(body: Responses, screen: JourneyScreenAnswer): Promise<void> {
+    const journey = snapshot.journey as string;
+    const key = screenKey(screen);
+    const token = latest;
+    let promise: Promise<unknown>;
+    try {
+      promise = Promise.resolve(
+        (transport.draft as NonNullable<JourneyTransport["draft"]>)({
+          journey,
+          draft: body,
+          supports,
+        }),
+      );
+    } catch (thrown) {
+      promise = Promise.reject(thrown);
+    }
+    return promise
+      .then(
+        (answer) => {
+          // An answer that throws as it is read is dropped like any other
+          // the draft cannot draw: nothing is thrown into the host.
+          try {
+            presentDraft(answer, journey, key, token);
+          } catch {}
+        },
+        (reason: unknown) => {
+          // No error a draft is rejected with reaches the snapshot: the
+          // drawn screen stays, and the next move is unaffected.
+          if (isJourneyError(reason) && reason.kind === "draft_not_supported") {
+            draftsRefused = journey;
+          }
+        },
+      )
+      .then(() => {
+        const next = held;
+        held = null;
+        const drawn = draftable();
+        if (next === null || drawn === null || next.token !== latest) return;
+        // Narrowed again against the screen drawn now, which the answer
+        // just settled may have replaced.
+        return sendDraft(draftOf(next.body, drawn), drawn);
+      });
+  }
+
+  /** Draws a draft's answer in place of the drawn screen, when nothing has moved since it was sent. */
+  function presentDraft(answer: unknown, journey: string, key: string | null, token: number): void {
+    if (token !== latest || snapshot.journey !== journey || draftable() === null) return;
+    // Only a screen of the same key is a re-present; anything else - a
+    // waiting or done answer, another screen, an answer that fails the
+    // guards - is dropped, and the next move asks the server again.
+    if (!isAnswer(answer) || !isScreen(answer) || screenKey(answer) !== key) return;
+    const undrawn = undrawnElements(answer.elements, draws);
+    // The status, the Journey, the error and the findings of the last move
+    // stay; the findings are placed again on the elements now drawn.
+    set({ answer, blocked: undrawn.size > 0, undrawn, ...placed(snapshot.findings, answer) });
+  }
+
   function showPayload(payload: unknown): void {
     if (!isPayload(payload)) {
       failed("the payload is not a journey, an answer and a findings list");
@@ -464,6 +578,21 @@ export function createJourneyMachine(options: JourneyMachineOptions): JourneyMac
       return call({}, () => transport.back({ journey, screen, supports }), showPayload, "screen");
     },
 
+    draft(responses) {
+      const screen = draftable();
+      if (screen === null) return Promise.resolve();
+      const body = draftOf(responses, screen);
+      if (drafting !== null) {
+        held = { body, token: latest };
+        return drafting;
+      }
+      const chain = sendDraft(body, screen).finally(() => {
+        if (drafting === chain) drafting = null;
+      });
+      drafting = chain;
+      return chain;
+    },
+
     pausePolling() {
       paused = true;
       readOwed = false;
@@ -484,6 +613,31 @@ export function createJourneyMachine(options: JourneyMachineOptions): JourneyMac
       updatePoll();
     },
   };
+}
+
+/**
+ * A copy of `responses` without the response of any `secret_question` in
+ * `elements`, at any depth: inside a `group` or a `row`, and inside any other
+ * element that holds elements, whether the client draws it or not. A value
+ * that is not a plain object is `{}`.
+ */
+export function withoutSecrets(
+  responses: Responses,
+  elements: readonly JourneyElement[],
+): Responses {
+  if (typeof responses !== "object" || responses === null || Array.isArray(responses)) return {};
+  const secrets = new Set<string>();
+  const walk = (list: unknown): void => {
+    if (!Array.isArray(list)) return;
+    for (const element of list) {
+      if (typeof element !== "object" || element === null) continue;
+      const { type, key, elements: children } = element as Record<string, unknown>;
+      if (type === "secret_question" && typeof key === "string") secrets.add(key);
+      walk(children);
+    }
+  };
+  walk(elements);
+  return Object.fromEntries(Object.entries(responses).filter(([key]) => !secrets.has(key)));
 }
 
 /** A host's wait in milliseconds, or `fallback` where it is not a finite number of zero or more. */
