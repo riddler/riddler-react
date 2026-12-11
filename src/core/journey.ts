@@ -237,13 +237,15 @@ export function createJourneyMachine(options: JourneyMachineOptions): JourneyMac
   // tells it on settling whether a move, a read, a start or a resume has
   // been made since, in which case its answer is dropped.
   const drafts = options.drafts === true;
-  // The Journey that answered `DRAFT_NOT_SUPPORTED`: drafts stay off for it,
-  // and a Journey started or resumed under another id has them again.
-  let draftsRefused: string | null = null;
+  // Every Journey that answered `DRAFT_NOT_SUPPORTED`: drafts stay off for
+  // each, a resume of it included, and any other Journey has them.
+  const draftsRefused = new Set<string>();
   // The chain of drafts in flight, if any, and the latest draft asked for
-  // while it was: its body, the secrets already out, and the token in force
-  // when it was asked for. Only the body of the one held is kept, never
-  // what the host handed a call.
+  // and not yet sent: its body, the secrets already out, and the token in
+  // force when it was asked for. Only the body of the one held is kept,
+  // never what the host handed a call. The callback that takes `held` is
+  // the one that clears `drafting`, so a draft asked for at any moment is
+  // either sent by the chain in flight or starts a new one.
   let drafting: Promise<void> | null = null;
   let held: { body: Responses; token: number } | null = null;
 
@@ -410,7 +412,7 @@ export function createJourneyMachine(options: JourneyMachineOptions): JourneyMac
   function draftable(): JourneyScreenAnswer | null {
     const { journey, answer, status, pending } = snapshot;
     if (!drafts || typeof transport.draft !== "function") return null;
-    if (journey === null || journey === draftsRefused || pending || status !== "screen") {
+    if (journey === null || draftsRefused.has(journey) || pending || status !== "screen") {
       return null;
     }
     if (answer === null || !isScreen(answer) || screenKey(answer) === null) return null;
@@ -422,7 +424,27 @@ export function createJourneyMachine(options: JourneyMachineOptions): JourneyMac
     return withoutSecrets(responses, screen.elements);
   }
 
-  /** Sends `body` as a draft of the drawn `screen`, then the latest held draft, if any. */
+  /**
+   * Takes the held draft and sends it, then the next held when that one
+   * settles, and so on; answers null, clearing `held`, when there is none to
+   * send: none held, no screen a draft may be sent from, or a move, a read,
+   * a start or a resume made since it was asked for.
+   */
+  function sendHeld(): Promise<void> | null {
+    const next = held;
+    held = null;
+    const drawn = draftable();
+    if (next === null || drawn === null || next.token !== latest) return null;
+    // Narrowed again against the screen drawn now, which the answer of the
+    // draft before it may have replaced.
+    return sendDraft(draftOf(next.body, drawn), drawn).then(() => {
+      const chain = sendHeld();
+      if (chain === null) drafting = null;
+      return chain ?? undefined;
+    });
+  }
+
+  /** Sends `body` as a draft of the drawn `screen`; settles once its answer is drawn or dropped. */
   function sendDraft(body: Responses, screen: JourneyScreenAnswer): Promise<void> {
     const journey = snapshot.journey as string;
     const key = screenKey(screen);
@@ -439,32 +461,22 @@ export function createJourneyMachine(options: JourneyMachineOptions): JourneyMac
     } catch (thrown) {
       promise = Promise.reject(thrown);
     }
-    return promise
-      .then(
-        (answer) => {
-          // An answer that throws as it is read is dropped like any other
-          // the draft cannot draw: nothing is thrown into the host.
-          try {
-            presentDraft(answer, journey, key, token);
-          } catch {}
-        },
-        (reason: unknown) => {
-          // No error a draft is rejected with reaches the snapshot: the
-          // drawn screen stays, and the next move is unaffected.
-          if (isJourneyError(reason) && reason.kind === "draft_not_supported") {
-            draftsRefused = journey;
-          }
-        },
-      )
-      .then(() => {
-        const next = held;
-        held = null;
-        const drawn = draftable();
-        if (next === null || drawn === null || next.token !== latest) return;
-        // Narrowed again against the screen drawn now, which the answer
-        // just settled may have replaced.
-        return sendDraft(draftOf(next.body, drawn), drawn);
-      });
+    return promise.then(
+      (answer) => {
+        // An answer that throws as it is read is dropped like any other
+        // the draft cannot draw: nothing is thrown into the host.
+        try {
+          presentDraft(answer, journey, key, token);
+        } catch {}
+      },
+      (reason: unknown) => {
+        // No error a draft is rejected with reaches the snapshot: the
+        // drawn screen stays, and the next move is unaffected.
+        if (isJourneyError(reason) && reason.kind === "draft_not_supported") {
+          draftsRefused.add(journey);
+        }
+      },
+    );
   }
 
   /** Draws a draft's answer in place of the drawn screen, when nothing has moved since it was sent. */
@@ -581,16 +593,10 @@ export function createJourneyMachine(options: JourneyMachineOptions): JourneyMac
     draft(responses) {
       const screen = draftable();
       if (screen === null) return Promise.resolve();
-      const body = draftOf(responses, screen);
-      if (drafting !== null) {
-        held = { body, token: latest };
-        return drafting;
-      }
-      const chain = sendDraft(body, screen).finally(() => {
-        if (drafting === chain) drafting = null;
-      });
-      drafting = chain;
-      return chain;
+      held = { body: draftOf(responses, screen), token: latest };
+      if (drafting !== null) return drafting;
+      drafting = sendHeld();
+      return drafting ?? Promise.resolve();
     },
 
     pausePolling() {

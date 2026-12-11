@@ -723,6 +723,11 @@ calls, and `drafts` keeps the name and place the signatures give it.
   draft held behind one in flight is narrowed again against the screen drawn
   when it is sent, since the answer before it may have drawn a secret
   question the screen did not hold.
+- **One in flight, and the latest wins.** A draft asked for while one is in
+  flight is held, a later one replacing it, and the one held is sent when
+  the first settles; the step that takes the held draft is the one that
+  ends the chain, so no draft asked for is lost and none is sent after a
+  newer one (`createJourneyMachine`).
 - **A draft is not a move.** It never sets `pending`, so a submit or a back
   is never held behind it, and a draft is ignored while a move is in flight.
   A move, a read, a start or a resume made while a draft is in flight wins:
@@ -737,6 +742,6 @@ calls, and `drafts` keeps the name and place the signatures give it.
   the same key, an answer that fails the guards, a rejection of any kind and
   a transport that throws all leave the snapshot as it was; no draft
   failure fails the Journey or sets its error. Drafts stay on after such a
-  failure. `DRAFT_NOT_SUPPORTED` alone turns them off, for that Journey's id:
-  a resume of it keeps them off, and a Journey under another id has the
-  host's setting again.
+  failure. `DRAFT_NOT_SUPPORTED` alone turns them off, for each Journey id
+  that answers it: a resume of any of them keeps them off, and a Journey
+  under another id has the host's setting.
