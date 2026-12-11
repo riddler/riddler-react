@@ -9,6 +9,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  Activity,
   act,
   type ComponentType,
   createElement,
@@ -338,6 +339,92 @@ describe("useJourney", () => {
     expect(fake.of("start")[1]?.request.supports).toEqual(["riddler.screens/2", "library.kinds/1"]);
     await fake.answer(registrationStart);
     expect(probe.current()?.status).toBe("screen");
+  });
+
+  // Sabotage: reading only the last machine's own Journey, not the one the
+  // machines before it held, turns this red: a second Journey is started.
+  it("starts one Journey when the machine is rebuilt several times before the start answers", async () => {
+    const fake = fakeTransport();
+    const probe = await withSets(fake);
+    await probe.rerender(["library.kinds/1"]);
+    await probe.rerender(["library.kinds/1", "library.onboarding/1"]);
+    await probe.rerender(["library.onboarding/1"]);
+    expect(fake.calls).toHaveLength(1);
+    await fake.answer(registrationStart);
+    expect(fake.of("start")).toHaveLength(1);
+    expect(fake.of("read")).toHaveLength(1);
+    expect(fake.of("read")[0]?.request).toEqual({
+      journey: registrationStart.journey,
+      supports: ["riddler.screens/2", "library.onboarding/1"],
+    });
+    await fake.answer(registrationStart.answer);
+    expect(probe.current()?.status).toBe("screen");
+  });
+
+  // Sabotage: beginning on the rebuilt machine at once, without waiting for
+  // the last machine's resume, turns this red: two reads are in flight.
+  it("starts nothing and resumes the Journey when the machine is rebuilt before a resume answers", async () => {
+    const fake = fakeTransport();
+    let latest: JourneyHandle | null = null;
+    function Probe(props: { sets: readonly string[] }): ReactNode {
+      latest = useTestJourney({
+        transport: fake.transport,
+        journey: "journey-7",
+        sets: props.sets,
+      });
+      return null;
+    }
+    await render(createElement(Probe, { sets: [] }));
+    const mounted = roots[roots.length - 1] as Root;
+    await act(async () => {
+      mounted.render(createElement(Probe, { sets: ["library.kinds/1"] }));
+      await settled();
+    });
+    expect(fake.calls).toHaveLength(1);
+    await fake.answer(registrationStart.answer);
+    expect(fake.of("start")).toHaveLength(0);
+    expect(fake.of("read")).toHaveLength(2);
+    expect(fake.of("read")[1]?.request).toEqual({
+      journey: "journey-7",
+      supports: ["riddler.screens/2", "library.kinds/1"],
+    });
+    await fake.answer(registrationStart.answer);
+    expect((latest as JourneyHandle | null)?.status).toBe("screen");
+  });
+
+  // Sabotage: setting the effect up again without beginning a machine whose
+  // turn came while it was hidden turns this red: the hook stays idle.
+  it("resumes the Journey once shown again when the start answered while an Activity hid it", async () => {
+    const fake = fakeTransport();
+    let latest: JourneyHandle | null = null;
+    function Probe(props: { sets: readonly string[] }): ReactNode {
+      latest = useTestJourney({ transport: fake.transport, start, sets: props.sets });
+      return null;
+    }
+    // The typings make `children` required; it is passed as the third argument.
+    const Hiding = Activity as ComponentType<{ mode: "visible" | "hidden"; children?: ReactNode }>;
+    const shown = (mode: "visible" | "hidden", sets: readonly string[]) =>
+      createElement(Hiding, { mode }, createElement(Probe, { sets }));
+    await render(shown("visible", []));
+    const mounted = roots[roots.length - 1] as Root;
+    const show = async (mode: "visible" | "hidden", sets: readonly string[]) =>
+      act(async () => {
+        mounted.render(shown(mode, sets));
+        await settled();
+      });
+    await show("visible", ["library.kinds/1"]);
+    await show("hidden", ["library.kinds/1"]);
+    await fake.answer(registrationStart);
+    expect(fake.of("read")).toHaveLength(0);
+    await show("visible", ["library.kinds/1"]);
+    expect(fake.of("start")).toHaveLength(1);
+    expect(fake.of("read")).toHaveLength(1);
+    expect(fake.of("read")[0]?.request).toEqual({
+      journey: registrationStart.journey,
+      supports: ["riddler.screens/2", "library.kinds/1"],
+    });
+    await fake.answer(registrationStart.answer);
+    expect((latest as JourneyHandle | null)?.status).toBe("screen");
   });
 
   // Sabotage: building the machine on the host's transport itself, in place

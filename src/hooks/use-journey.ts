@@ -48,10 +48,47 @@ interface Begun {
   readonly key: string;
   /** False while the effect that asked for it is torn down. */
   live: boolean;
+  /** True when its turn came while its effect was torn down, so it has not begun yet. */
+  skipped: boolean;
+  /** The entry it waits for, dropped once that one has settled. */
+  previous: Begun | null;
+  /** The Journey the entries before it held, read once the one it waited for settled. */
+  inherited: string | null;
   /** Settles once its start or resume, and every one it waited for, has settled. */
   settled: Promise<void>;
-  /** The Journey it holds, or else the one the machine before it held. */
-  journey(): string | null;
+}
+
+/** The Journey an entry's machine holds, or else the one the entries before it held. */
+function heldBy(entry: Begun): string | null {
+  return entry.machine.getSnapshot().journey ?? entry.inherited;
+}
+
+/** The cleanup for an entry's effect: it marks the entry torn down. */
+function tearDown(entry: Begun): () => void {
+  return () => {
+    entry.live = false;
+  };
+}
+
+/**
+ * Begins `entry` at once, or once the entry it waits for has settled. Kept
+ * outside the effect, so that no closure the effect keeps holds an earlier
+ * entry, and through it an earlier machine, after that one has settled.
+ */
+function afterPrevious(
+  entry: Begun,
+  current: () => boolean,
+  begin: (entry: Begun) => Promise<void>,
+): Promise<void> {
+  const { previous } = entry;
+  if (previous === null) return begin(entry);
+  return previous.settled.then(() => {
+    entry.inherited = heldBy(previous);
+    entry.previous = null;
+    if (entry.live && current()) return begin(entry);
+    entry.skipped = true;
+    return undefined;
+  });
 }
 
 /** The machine, the snapshot, the store and the registry behind a handle `useJourney` answered. */
@@ -125,9 +162,11 @@ export function createUseJourney(
     // again for the same Journey asked for - the host changed its sets, its
     // components' types or its draft setting - first waits for the last
     // machine's start or resume to settle, then resumes the Journey that one
-    // holds, so a start still in flight at the rebuild is never sent twice;
-    // only where the last start failed and holds no Journey does it start
-    // again.
+    // (or one before it) holds, so a start still in flight at the rebuild is
+    // never sent twice; only where no machine before it holds a Journey does
+    // it start again. A machine whose turn comes while its effect is torn down
+    // (unmounted, or hidden by an Activity) asks for nothing then, and begins
+    // when its effect is set up again, which it never is once unmounted.
     const begun = useRef<Begun | null>(null);
     const startKey =
       journey !== undefined
@@ -137,41 +176,37 @@ export function createUseJourney(
           : null;
     useEffect(() => {
       if (startKey === null) return undefined;
-      const last = begun.current;
-      if (last !== null && last.machine === machine && last.key === startKey) {
-        last.live = true;
-        return () => {
-          last.live = false;
-        };
-      }
-      const previous = last !== null && last.key === startKey ? last : null;
-      const entry: Begun = {
-        machine,
-        key: startKey,
-        live: true,
-        settled: Promise.resolve(),
-        journey: () => machine.getSnapshot().journey ?? previous?.journey() ?? null,
-      };
-      begun.current = entry;
       const asked = JSON.parse(startKey) as [string, ...string[]];
-      const begin = (): Promise<void> => {
-        const held = previous?.journey() ?? null;
-        if (held !== null) return machine.resume(held);
-        if (asked[0] === "journey") return machine.resume(asked[1] as string);
-        return machine.start({
+      const begin = (entry: Begun): Promise<void> => {
+        const { machine: on, inherited } = entry;
+        if (inherited !== null) return on.resume(inherited);
+        if (asked[0] === "journey") return on.resume(asked[1] as string);
+        return on.start({
           path: asked[1] as string,
           scope: { kind: asked[2] as string, id: asked[3] as string },
         });
       };
-      entry.settled =
-        previous === null
-          ? begin()
-          : previous.settled.then(() =>
-              entry.live && begun.current === entry ? begin() : undefined,
-            );
-      return () => {
-        entry.live = false;
+      const last = begun.current;
+      if (last !== null && last.machine === machine && last.key === startKey) {
+        last.live = true;
+        if (last.skipped) {
+          last.skipped = false;
+          last.settled = begin(last);
+        }
+        return tearDown(last);
+      }
+      const entry: Begun = {
+        machine,
+        key: startKey,
+        live: true,
+        skipped: false,
+        previous: last !== null && last.key === startKey ? last : null,
+        inherited: null,
+        settled: Promise.resolve(),
       };
+      begun.current = entry;
+      entry.settled = afterPrevious(entry, () => begun.current === entry, begin);
+      return tearDown(entry);
     }, [machine, startKey]);
 
     useEffect(() => {
