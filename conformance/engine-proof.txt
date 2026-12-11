@@ -1,0 +1,35 @@
+fixtures: 31 files
+host-module check on the VM bundle: /\bnode:[a-z_]+|\b(?:require|import)\(\s*["'](?:fs|path|url|process|os|crypto|child_process)["']/
+host-module check: no match, so the bundle reaches no host module
+the VM answers:
+LLVM (http://llvm.org/):
+  LLVH version 8.0.0svn
+  Optimized build
+
+Hermes JavaScript compiler and Virtual Machine.
+  Hermes release version: 0.12.0
+  HBC bytecode version: 89
+
+  Features:
+    Zip file input
+the run: hermes -w tmp/hermes/on-vm-lowered.js
+a start, a submit, a back and every screen to done: 60 events and 30 transitions on the server runtime, 60 and 30 on the VM, 0 differences
+a read of a Journey by its id, and a read again: 8 events and 4 transitions on the server runtime, 8 and 4 on the VM, 0 differences
+a submit answered with findings, then taken: 16 events and 8 transitions on the server runtime, 16 and 8 on the VM, 0 differences
+the one refusal, for a missing Journey and for another visitor's: 8 events and 4 transitions on the server runtime, 8 and 4 on the VM, 0 differences
+a start under a scope the server refuses: 4 events and 2 transitions on the server runtime, 4 and 2 on the VM, 0 differences
+a waiting answer polled on its hint to done: 9 events and 4 transitions on the server runtime, 9 and 4 on the VM, 0 differences
+a waiting answer with no hint, paused and polled again on return: 11 events and 4 transitions on the server runtime, 11 and 4 on the VM, 0 differences
+a waiting answer kept when a poll fails in transit, then polled to a screen: 14 events and 6 transitions on the server runtime, 14 and 6 on the VM, 0 differences
+a drawn screen read again and answered with the refusal: 8 events and 4 transitions on the server runtime, 8 and 4 on the VM, 0 differences
+a submit answered with a waiting answer, polled to done: 13 events and 6 transitions on the server runtime, 13 and 6 on the VM, 0 differences
+an answer that fails the guards, failing the Journey: 4 events and 2 transitions on the server runtime, 4 and 2 on the VM, 0 differences
+Back from a screen the client cannot submit: 9 events and 4 transitions on the server runtime, 9 and 4 on the VM, 0 differences
+a screen holding an element the client does not draw, its submit refused: 5 events and 2 transitions on the server runtime, 5 and 2 on the VM, 0 differences
+a waiting answer for elements the named sets cannot draw, never polled: 5 events and 2 transitions on the server runtime, 5 and 2 on the VM, 0 differences
+a host's own set named and its element drawn: 4 events and 2 transitions on the server runtime, 4 and 2 on the VM, 0 differences
+the drawn screen kept after a submit fails in transit: 12 events and 6 transitions on the server runtime, 12 and 6 on the VM, 0 differences
+a draft re-presenting the drawn screen: 11 events and 5 transitions on the server runtime, 11 and 5 on the VM, 0 differences
+a draft answered DRAFT_NOT_SUPPORTED, and drafts off after it: 7 events and 2 transitions on the server runtime, 7 and 2 on the VM, 0 differences
+the record: conformance/engine-proof.json
+every scenario agrees, event for event

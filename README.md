@@ -27,6 +27,38 @@ pnpm add @riddler/react@^0.1.0
 The package has no runtime dependency: `react` and `react-native` are optional
 peers, so a host takes on only the one it renders with.
 
+## Engines
+
+The headless core assumes no host environment: nothing in it imports a
+server runtime's own modules, the DOM, React or React Native, and nothing
+that ships evaluates text as code. The full gate's neutrality stage
+(`scripts/engine-neutrality.mjs`) checks the source for each of those, and
+for a call that depends on locale data or a regular-expression feature the
+Hermes command-line VM refuses.
+
+That check reads text, so the core is also run.
+`scripts/hermes-conformance.mjs` bundles the core with the built-in
+transport over a fake `fetch` that answers from the Journey fixtures (a few
+of them edited on a copy, for a move the recorded server does not answer),
+drives the Journey machine through every status it has and the moves between
+them (a start, a read, a submit answered with findings or with waiting,
+Back, the refusal, an invalid scope, an answer that fails the guards, a
+waiting answer polled to done and to a screen, a blocked screen and Back
+from it, a screen or a waiting answer kept after a failure in transit, a
+draft re-presented and a draft refused), and runs it under the Hermes
+command-line VM and under Node, comparing the two event by event. The run
+of 2026-12-11 on Hermes release 0.12.0 (bytecode version 89) found zero
+differences in every scenario; its
+record is [`conformance/engine-proof.json`](conformance/engine-proof.json)
+and its output [`conformance/engine-proof.txt`](conformance/engine-proof.txt).
+
+That VM is an older release than the engine current React Native ships, and
+it refuses the `class` keyword and an `async` function, so its bundle is
+lowered first. The run is evidence about the engine family and about this
+package's use of the language, not a run on the engine build an application
+ships. It is a step run by hand, not a gate stage: it needs a directory
+holding the Hermes VM and the bundling tools, passed with `--tools`.
+
 ## Development
 
 ```bash

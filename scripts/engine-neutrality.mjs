@@ -27,7 +27,14 @@
 //     source text written into a data URL. A schema compiler builds a function
 //     from text, so it is the same defect; this check reads text and cannot
 //     recognise one by name, which is why a schema compiler is also named in
-//     CLAUDE.md for review.
+//     CLAUDE.md for review;
+//   - everywhere as well: a call whose answer depends on the engine's locale
+//     data, and a regular-expression feature the command-line Hermes VM
+//     refuses (a named group or back-reference, a Unicode property escape,
+//     the match-indices or the set-notation flag). Which features that VM
+//     lacks was read off a run of it, not assumed: it runs a lookbehind, so a
+//     lookbehind is not refused. `scripts/hermes-conformance.mjs` is the run
+//     on that VM that this text check stands beside.
 //
 // What the rest of the gate already catches, and what it does not: `window`
 // and `document` fail `tsc` in the core because the `dom` lib is not in the
@@ -427,6 +434,71 @@ const rules = [
     documentedBy:
       "This module never aliases the dynamic code entry points, reaches them through the global object, or gets at them by way of a constructor property.",
     violation: "const F = Function;",
+  },
+  {
+    id: "locale-sensitive",
+    // The hazard is not the identifier `Intl` alone, it is any comparison or
+    // rendering whose answer depends on the engine's locale data. The
+    // command-line Hermes VM the engine proof runs on defines no `Intl` at
+    // all, and the engine React Native ships carries a build-dependent subset
+    // of it, so the same call answers differently, or throws, on two engines.
+    // `localeCompare` and the locale renderers typecheck and lint clean, which
+    // is why they are named beside `Intl` itself. Rendering a value for a
+    // person is the bindings' and the host's work, under the same rule: a
+    // binding that needs it takes a formatter from its host. The case
+    // conversions are refused with the renderers on purpose: they take a
+    // locale too, and the VM ignores it (asked to upper-case a dotted i for a
+    // Turkish reader it answers the undotted capital a locale-aware engine
+    // does not). A bare reference is anchored by the feature-detect and the
+    // assignment a developer writes, `typeof` before the name and an equals
+    // sign before it, beside the member and index anchors.
+    pattern:
+      /\bIntl\s*(?:\.\w|\[)|\btypeof\s+Intl\b|=\s*Intl\b|\.\s*localeCompare\s*\(|\.\s*toLocale[A-Za-z]*\s*\(/g,
+    why: "locale data is absent, stubbed or build-dependent across engines, so this would answer differently on two runtimes running the same code",
+    documentedBy:
+      "This module consults no locale data: it compares strings by code unit, and leaves rendering for a person to the host.",
+    violation: 'const a = "x".localeCompare("y");',
+  },
+  {
+    id: "regexp-named-group",
+    // A named capturing group and a named back-reference. The command-line
+    // Hermes VM refuses both as a syntax error when the expression is built,
+    // and the source typecheck admits both at this package's target. A
+    // lookbehind is NOT refused: the same VM runs a positive and a negative
+    // lookbehind, so the anchor is the angle bracket followed by a name, never
+    // by the equals sign or the exclamation mark a lookbehind writes.
+    pattern: /\(\?<(?![=!])[A-Za-z_$]|\\k<[A-Za-z_$]/g,
+    why: "the Hermes VM refuses a named capturing group or a named back-reference in a regular expression",
+    documentedBy:
+      "This module writes no named capturing group and no named back-reference in a regular expression; it reads a capture by its index.",
+    violation: "const a = /(?<year>\\d{4})/.exec(text);",
+  },
+  {
+    id: "regexp-unicode-property",
+    // A Unicode property escape, in a literal or in the text handed to the
+    // constructor. The command-line Hermes VM refuses it as an invalid escape,
+    // and the source typecheck admits it at this package's target.
+    pattern: /\\[pP]\{/g,
+    why: "the Hermes VM refuses a Unicode property escape in a regular expression",
+    documentedBy:
+      "This module writes no Unicode property escape in a regular expression; it names the characters it means.",
+    violation: "const a = /\\p{L}/u.test(text);",
+  },
+  {
+    id: "regexp-flag",
+    // The match-indices flag and the set-notation flag, handed to the
+    // constructor as text. The command-line Hermes VM refuses both as invalid
+    // flags. In a regular expression literal the source typecheck refuses each
+    // already, because each is later than this package's target, so the rule
+    // reads the constructor's call: its flags argument, written as a string
+    // after a comma, on the same line and in the same statement as the call.
+    // A call split across lines, or flags held in a variable, is not seen;
+    // that is the kind of thing review is for, as the header says.
+    pattern: /\bRegExp\s*\([^;]*,\s*["'`][gimsuy]*[dv][dgimsuvy]*["'`]\s*\)/g,
+    why: "the Hermes VM refuses the match-indices flag and the set-notation flag",
+    documentedBy:
+      "This module builds no regular expression with a flag the target engine refuses; it writes only the long-established flags.",
+    violation: 'const a = new RegExp("a", "d");',
   },
 ];
 
