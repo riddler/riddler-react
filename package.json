@@ -61,7 +61,7 @@
     "prepack": "node scripts/publish-guard.mjs",
     "gate": "node --version && pnpm run vendor:verify && pnpm run elements:check && pnpm run typecheck && pnpm run lint && pnpm run neutrality && vitest run --coverage && pnpm run build && pnpm run docs",
     "gate:loop": "pnpm run typecheck && pnpm run lint && pnpm run test",
-    "typecheck": "tsc --noEmit -p tsconfig.src.json && tsc --noEmit",
+    "typecheck": "tsc --noEmit -p tsconfig.src.json && tsc --noEmit && tsc --noEmit -p test/host-types/tsconfig.json",
     "docs": "typedoc",
     "lint": "biome check .",
     "format": "biome format --write .",
@@ -73,8 +73,8 @@
     "elements:check": "node scripts/generate-element-types.mjs --check"
   },
   "peerDependencies": {
-    "react": ">=18",
-    "react-native": ">=0.72"
+    "react": "^18.2 || ^19",
+    "react-native": ">=0.79"
   },
   "peerDependenciesMeta": {
     "react": {
@@ -87,9 +87,14 @@
   "devDependencies": {
     "@biomejs/biome": "2.5.13",
     "@types/node": "24.13.4",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
     "@vitest/coverage-v8": "5.0.1",
     "ajv": "8.20.0",
     "graphql": "17.1.0",
+    "jsdom": "31.0.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "tsup": "8.5.1",
     "tsx": "4.23.13",
     "typedoc": "0.28.20",

@@ -140,6 +140,26 @@ describe("the two binding folders", () => {
     ]);
   });
 
+  // Sabotage: admitting the React Native or React DOM peers in the shared
+  // React folder, or dropping the DOM rules there, turns this red; dropping
+  // the folder from the table turns the first case red.
+  it("admits the folder both bindings share react and nothing the DOM or React Native defines", () => {
+    expect(scan("hooks/use.ts", 'import { useState } from "react";')).toEqual({
+      status: 0,
+      rules: [],
+    });
+    expect(scan("hooks/use.ts", 'import { View } from "react-native";').rules).toEqual([
+      "package-import",
+    ]);
+    expect(scan("hooks/use.ts", 'import { createRoot } from "react-dom/client";').rules).toEqual([
+      "package-import",
+    ]);
+    expect(scan("hooks/use.ts", "const w = window.innerWidth;").rules).toEqual(["dom-global"]);
+    expect(scan("hooks/use.ts", 'import { readFileSync } from "node:fs";').rules).toContain(
+      "node-builtin-import",
+    );
+  });
+
   // Sabotage: exempting the binding folders from the Node rules turns this red.
   it("refuses a Node built-in in a binding folder as well", () => {
     expect(scan("react/view.ts", 'import { readFileSync } from "node:fs";').rules).toContain(

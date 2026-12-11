@@ -23,6 +23,9 @@
 //     under `peerDependencies`;
 //   - in `src/native`: the same, with `react` and `react-native` admitted,
 //     and a DOM global refused as well, because React Native has no DOM;
+//   - in `src/hooks`, the React code both bindings share: the same, with
+//     `react` alone admitted and a DOM global refused, because it has to run
+//     under either binding;
 //   - everywhere: `eval`, the Function constructor, an alias of either and
 //     source text written into a data URL. A schema compiler builds a function
 //     from text, so it is the same defect; this check reads text and cannot
@@ -641,11 +644,14 @@ function admittedPackages(manifestDir) {
 }
 
 // The two binding folders, directly below the source directory, and what each
-// is written against. Everything else under the source directory is the core
-// and is held to the stricter rules.
+// is written against, and the one folder both of them share: `hooks` holds
+// the hook and the registry both bindings build from, so it is admitted
+// `react` and nothing the DOM or React Native defines. Everything else under
+// the source directory is the core and is held to the stricter rules.
 const bindings = {
   react: { peers: ["react", "react-dom"], domAllowed: true },
   native: { peers: ["react", "react-native"], domAllowed: false },
+  hooks: { peers: ["react"], domAllowed: false },
 };
 
 // The rule table as one run applies it to one file: a rule whose pattern
