@@ -12,15 +12,16 @@
 // a secret question's above all - is ever in a snapshot. Holding what a
 // visitor types is the hooks' work.
 //
+// Every answer passes the guards (`guards.ts`) before it is drawn, and one
+// that fails them fails the Journey; a drawn screen holding an element of a
+// type the client does not draw is blocked, and its submit is refused
+// before the transport is called (ADR-0001, Decisions 7 and 10).
+//
 // It is internal to the core: the entry point does not export it.
 
 import type { JourneyElement } from "./elements.generated.js";
-import type {
-  JourneyAnswer,
-  JourneyFinding,
-  JourneyPayload,
-  JourneyScopeInput,
-} from "./envelope.js";
+import type { JourneyAnswer, JourneyFinding, JourneyScopeInput } from "./envelope.js";
+import { areElements, isAnswer, isPayload, undrawnElements } from "./guards.js";
 import { JourneyError, type JourneyTransport, type Responses } from "./transport.js";
 
 /** Where a Journey is for the client (ADR-0001, "TypeScript signatures"). */
@@ -55,6 +56,14 @@ export interface JourneySnapshot {
   /** True while a transport call this machine made has not settled. */
   readonly pending: boolean;
   /**
+   * True when the drawn screen holds an element, at any depth of a `group` or
+   * a `row`, whose type the client does not draw. A submit of a blocked
+   * screen is refused before the transport is called; Back is not blocked.
+   */
+  readonly blocked: boolean;
+  /** The elements of the drawn screen the client does not draw, each the object the answer carries. */
+  readonly undrawn: ReadonlySet<JourneyElement>;
+  /**
    * Why the Journey is refused or failed; or, with the status still
    * `screen`, why the last submit or back failed in transit, the drawn
    * screen kept so the visitor can try the move again. Null otherwise.
@@ -67,11 +76,11 @@ export interface JourneyMachineOptions {
   /** The host's own set names, sent after `riddler.screens/2`. */
   sets?: readonly string[];
   /**
-   * The seam the fallback fills: true when the drawn screen holds an element
-   * the client does not draw. A submit of such a screen is refused before the
-   * transport is called. Nothing is blocked where it is absent.
+   * The element types the client draws: the host's registry's keys. An
+   * element of any other type, at any depth, is not drawn and blocks the
+   * screen it is on (ADR-0001, Decision 7).
    */
-  blocked?: (screen: JourneyScreenAnswer) => boolean;
+  draws: Iterable<string>;
 }
 
 export interface JourneyMachine {
@@ -92,6 +101,7 @@ export interface JourneyMachine {
 
 const noFindings: readonly JourneyFinding[] = Object.freeze([]);
 const noElementFindings: ReadonlyMap<string, readonly JourneyFinding[]> = new Map();
+const noUndrawn: ReadonlySet<JourneyElement> = new Set();
 
 const initial: JourneySnapshot = Object.freeze({
   status: "idle",
@@ -101,6 +111,8 @@ const initial: JourneySnapshot = Object.freeze({
   elementFindings: noElementFindings,
   screenFindings: noFindings,
   pending: false,
+  blocked: false,
+  undrawn: noUndrawn,
   error: null,
 });
 
@@ -117,6 +129,7 @@ export function supportsFor(sets: readonly string[] = []): readonly string[] {
 export function createJourneyMachine(options: JourneyMachineOptions): JourneyMachine {
   const { transport } = options;
   const supports = supportsFor(options.sets);
+  const draws: ReadonlySet<string> = new Set(options.draws);
   const listeners = new Set<() => void>();
   let snapshot: JourneySnapshot = initial;
   // Each call that reaches the transport takes the next token; a settling
@@ -194,17 +207,30 @@ export function createJourneyMachine(options: JourneyMachineOptions): JourneyMac
   }
 
   function showAnswer(answer: unknown, journey: string | null): void {
-    const status = statusOf(answer);
-    if (status === null) {
-      failed("the answer is not a screen, waiting or done");
+    // The guards run on every answer before it is drawn; one that fails them
+    // fails the Journey with a fixed message that copies nothing from it.
+    if (!isAnswer(answer)) {
+      failed(failedGuardMessage(answer));
       return;
     }
-    set({ ...cleared, status, journey, answer: answer as JourneyAnswer });
+    if (!isScreen(answer)) {
+      set({ ...cleared, status: statusOf(answer), journey, answer });
+      return;
+    }
+    const undrawn = undrawnElements(answer.elements, draws);
+    set({
+      ...cleared,
+      status: "screen",
+      journey,
+      answer,
+      blocked: undrawn.size > 0,
+      undrawn,
+    });
   }
 
   function showPayload(payload: unknown): void {
     if (!isPayload(payload)) {
-      failed("the payload carries no journey and findings");
+      failed("the payload is not a journey, an answer and a findings list");
       return;
     }
     if (payload.findings.length === 0) {
@@ -275,7 +301,9 @@ export function createJourneyMachine(options: JourneyMachineOptions): JourneyMac
       }
       if (answer === null || !isScreen(answer)) return Promise.resolve();
       const screen = screenKey(answer);
-      if (screen === null || options.blocked?.(answer)) return Promise.resolve();
+      // The fallback: a screen holding an element the client does not draw is
+      // never sent, whatever a component asked for.
+      if (screen === null || snapshot.blocked) return Promise.resolve();
       return call(
         {},
         () => transport.submit({ journey, screen, outcome, responses, supports }),
@@ -306,6 +334,8 @@ const cleared: Partial<JourneySnapshot> = Object.freeze({
   elementFindings: noElementFindings,
   screenFindings: noFindings,
   pending: false,
+  blocked: false,
+  undrawn: noUndrawn,
   error: null,
 });
 
@@ -346,18 +376,31 @@ export function elementKeys(elements: readonly JourneyElement[]): Set<string> {
   return keys;
 }
 
-function statusOf(answer: unknown): "screen" | "waiting" | "done" | null {
-  if (typeof answer !== "object" || answer === null) return null;
-  switch ((answer as { __typename?: unknown }).__typename) {
+function statusOf(answer: JourneyAnswer): "screen" | "waiting" | "done" {
+  switch (answer.__typename) {
     case "JourneyScreen":
       return "screen";
     case "JourneyWaiting":
       return "waiting";
-    case "JourneyDone":
-      return "done";
     default:
-      return null;
+      return "done";
   }
+}
+
+/** Why an answer failed the guards, in a fixed sentence that copies nothing from it. */
+function failedGuardMessage(answer: unknown): string {
+  const typename =
+    typeof answer === "object" && answer !== null
+      ? (answer as { __typename?: unknown }).__typename
+      : undefined;
+  if (typename === "JourneyScreen") {
+    const { elements } = answer as { elements?: unknown };
+    return areElements(elements)
+      ? "the screen answer lacks a field a screen requires"
+      : "the screen answer holds an element with no string type";
+  }
+  if (typename === "JourneyWaiting") return "the waiting answer carries a field of the wrong type";
+  return "the answer is not a screen, waiting or done";
 }
 
 function isScreen(answer: JourneyAnswer): answer is JourneyScreenAnswer {
@@ -379,10 +422,4 @@ function isJourneyError(value: unknown): value is JourneyError {
   if (typeof value !== "object" || value === null) return false;
   const { name, kind } = value as { name?: unknown; kind?: unknown };
   return name === "JourneyError" && typeof kind === "string";
-}
-
-function isPayload(payload: unknown): payload is JourneyPayload {
-  if (typeof payload !== "object" || payload === null) return false;
-  const { journey, findings } = payload as { journey?: unknown; findings?: unknown };
-  return typeof journey === "string" && Array.isArray(findings);
 }
