@@ -11,8 +11,9 @@
 //
 // What it does not hold: responses. A submit is handed its responses and
 // passes them to the transport without keeping them, so no response value -
-// a secret question's above all - is ever in a snapshot. Holding what a
-// visitor types is the hooks' work.
+// a secret question's above all - is ever in a snapshot, and an error it
+// keeps is one it built itself, from a kind and a message. It logs nothing.
+// Holding what a visitor types is the hooks' work.
 //
 // Every answer passes the guards (`guards.ts`) before it is drawn, and one
 // that fails them fails the Journey; a drawn screen holding an element of a
@@ -23,7 +24,7 @@
 
 import type { JourneyElement } from "./elements.generated.js";
 import type { JourneyAnswer, JourneyFinding, JourneyScopeInput } from "./envelope.js";
-import { areElements, isAnswer, isPayload, undrawnElements } from "./guards.js";
+import { areElements, carriesSecretValue, isAnswer, isPayload, undrawnElements } from "./guards.js";
 import { type PollScheduler, timeoutScheduler } from "./scheduler.js";
 import { JourneyError, type JourneyTransport, type Responses } from "./transport.js";
 
@@ -306,10 +307,14 @@ export function createJourneyMachine(options: JourneyMachineOptions): JourneyMac
   }
 
   function rejected(reason: unknown, keep: "screen" | "waiting" | null): void {
-    // A value that is not a `JourneyError` is replaced, never copied: its
-    // message could carry anything the adapter saw, a response included.
+    // What is kept is always an error of the core's own making. A value
+    // that is not a `JourneyError` is replaced, never copied: its message
+    // could carry anything the adapter saw, a response included. A
+    // `JourneyError` is rebuilt from its kind and its message alone, so a
+    // `cause` or any other field an adapter hung on it - the request it
+    // sent, say - is never kept (ADR-0001, Decision 11).
     const error = isJourneyError(reason)
-      ? reason
+      ? new JourneyError(reason.kind, messageOf(reason))
       : new JourneyError(
           "transport",
           "the transport rejected with a value that is not a JourneyError",
@@ -554,9 +559,10 @@ function failedGuardMessage(answer: unknown): string {
       : undefined;
   if (typename === "JourneyScreen") {
     const { elements } = answer as { elements?: unknown };
-    return areElements(elements)
-      ? "the screen answer lacks a field a screen requires"
-      : "the screen answer holds an element with no string type";
+    if (!areElements(elements)) return "the screen answer holds an element with no string type";
+    return carriesSecretValue(elements)
+      ? "the screen answer holds a secret question carrying a value"
+      : "the screen answer lacks a field a screen requires";
   }
   if (typename === "JourneyWaiting") return "the waiting answer carries a field of the wrong type";
   return "the answer is not a screen, waiting or done";
@@ -570,6 +576,14 @@ function isScreen(answer: JourneyAnswer): answer is JourneyScreenAnswer {
 function screenKey(answer: JourneyScreenAnswer): string | null {
   const key = (answer.screen as { key?: unknown } | null | undefined)?.key;
   return typeof key === "string" ? key : null;
+}
+
+/** A `JourneyError`'s message, or a fixed sentence where another copy's error carries no text. */
+function messageOf(error: JourneyError): string {
+  const { message } = error as { message?: unknown };
+  return typeof message === "string"
+    ? message
+    : "the transport rejected with an error whose message is not text";
 }
 
 /**
