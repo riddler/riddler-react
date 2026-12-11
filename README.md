@@ -32,6 +32,25 @@ React Native floor is 0.79 because Metro, React Native's bundler, reads a
 package's `exports` by default from that version, and `@riddler/react/native`
 is reached through them.
 
+## Laying out a row
+
+The DOM components are unstyled and the package ships no stylesheet. A `row`
+is a `div` with `data-riddler-element="row"`, carrying `data-riddler-align`
+and `data-riddler-justify` where the row has them, and each element in it
+carries `data-riddler-weight` where it has one. Until a stylesheet reads them,
+a row's elements stand one after another. These few lines set them side by
+side:
+
+```css
+[data-riddler-element="row"] { display: flex; gap: 1rem; }
+[data-riddler-element="row"] > * { flex: 1 1 0; }
+[data-riddler-element="row"] > [data-riddler-weight="2"] { flex-grow: 2; }
+[data-riddler-element="row"] > [data-riddler-weight="3"] { flex-grow: 3; }
+[data-riddler-align="center"] { align-items: center; }
+[data-riddler-align="end"] { align-items: flex-end; }
+[data-riddler-justify="space_between"] { justify-content: space-between; }
+```
+
 ## Engines
 
 The headless core assumes no host environment: nothing in it imports a

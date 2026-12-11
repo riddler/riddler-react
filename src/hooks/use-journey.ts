@@ -96,9 +96,24 @@ export function internalsOf(handle: JourneyHandle): JourneyInternals | undefined
   return internals.get(handle);
 }
 
-/** The registry: the binding's defaults with the host's components merged over them. */
+/**
+ * The registry: the binding's defaults with the host's components merged over
+ * them. An entry that holds no component - an `undefined` a host's own code
+ * left in its map, say - is dropped, so its type is one the client does not
+ * draw and takes the fallback, never one the core counts as drawn while
+ * nothing draws it.
+ */
 export function registry(defaults: ComponentMap, components?: ComponentMap): ComponentMap {
-  return Object.freeze({ ...defaults, ...components });
+  const merged: { [type: string]: ComponentMap[string] } = {};
+  for (const [type, component] of Object.entries({ ...defaults, ...components })) {
+    if (isComponent(component)) merged[type] = component;
+  }
+  return Object.freeze(merged);
+}
+
+/** True for a value React can draw as a component: a function, or a memo, forward-ref or lazy object. */
+function isComponent(value: unknown): boolean {
+  return typeof value === "function" || (typeof value === "object" && value !== null);
 }
 
 /**
