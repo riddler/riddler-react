@@ -1,8 +1,8 @@
 // A host reads a React Native default component back out and wraps it with
-// no cast (ADR-0001, the Note of 2026-12-11 on the DOM components, which
-// gives `defaultComponents` the same name from `@riddler/react/native`),
-// proven at the type level through that entry point. Compiled by the
-// typecheck script beside `wrap-default.ts`.
+// no cast (ADR-0001, the Note of 2026-12-11 on the React Native components;
+// the name `defaultComponents` from `@riddler/react/native` was ruled by the
+// operator, 2026-12-11), proven at the type level through that entry point.
+// Compiled by the typecheck script beside `wrap-default.ts`.
 
 import {
   type ComponentMap,

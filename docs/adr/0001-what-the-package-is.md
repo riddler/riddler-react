@@ -864,3 +864,28 @@ in the screen's `section`. A waiting answer that is polled, done, a refusal
 and a failure draw nothing; a host that shows one reads the status from
 `useJourney`. On a blocked screen every button is drawn disabled and names
 the notice, and Back stays enabled where `moves.back` is true.
+
+## Note, 2026-12-11: the React Native components and the Journey component's names
+
+The React Native binding now ships its default components and its `Journey`
+component (`defaultComponents` in `src/native/components.ts`, `Journey` in
+`src/native/journey.ts`). That its defaults are exported as
+`defaultComponents`, the same name as the DOM binding's, was ruled by the
+operator, 2026-12-11. The rest of this Note is this record's own reading,
+taken the same day. The record stays `proposed`.
+
+**`defaultComponents`** is exported from `@riddler/react/native`, keyed by
+type: `heading`, `text`, `image`, `divider`, `link`, `button`, `group` and
+`row`. The question types are not among them yet, so an element of one of
+them is one this binding does not draw, and Decision 7 applies to its screen.
+Each default is a function of its own element's `ElementProps`, so a host
+reads one back out and wraps it with no cast, as the DOM binding's
+(`test/host-types/wrap-native-default.ts`).
+
+**The `Journey` component's props.** The React Native `Journey` takes the
+hook's options and four of the DOM `Journey`'s props, with the same defaults:
+`unknownText`, `backLabel`, `progressLabel` and `heldText`. It takes no
+`className`. React Native has no class, and Decision 6 styles nothing on React
+Native beyond a `row`'s layout and a row's element's weight, so there is no
+class for the prop to add and no other style for a host to reach through it;
+a host that wants its own look replaces or wraps the defaults.
