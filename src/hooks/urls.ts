@@ -4,7 +4,8 @@
 // An image's `src` is drawn when it is an `https:` URL, a `data:` URL or
 // host-relative; a link's `href` when it is an `https:` URL or
 // host-relative. Host-relative is a path opening on one `/`, resolved
-// against the host's `baseUrl`; with no `baseUrl` it is not drawn. Anything
+// against the host's `baseUrl`; with no `baseUrl`, or one that is not an
+// `https:` URL, it is not drawn. Anything
 // else - `javascript:`, `http:`, a protocol-relative `//host`, a relative
 // path - is not drawn. A URL holding a space or a control character is
 // not drawn either: a browser drops a tab or a line break inside a URL, so
@@ -21,10 +22,15 @@ function unsafeCharacters(url: string): boolean {
   return false;
 }
 
-/** The origin of `baseUrl` (its scheme and authority), or null where it has none. */
+/**
+ * The origin of `baseUrl` (its scheme and authority), or null where it has
+ * none or is not an `https:` URL: a host-relative URL resolved against it is
+ * then `https:` too, as the rule asks of every URL drawn.
+ */
 function originOf(baseUrl: string): string | null {
-  const match = /^[A-Za-z][A-Za-z0-9+.-]*:\/\/[^/?#\\]+/.exec(baseUrl);
-  return match === null ? null : match[0];
+  if (unsafeCharacters(baseUrl)) return null;
+  const match = /^(https:\/\/[^/?#@]+)(?:[/?#].*)?$/i.exec(baseUrl);
+  return match?.[1] ?? null;
 }
 
 /** `url` resolved against `baseUrl` where it is host-relative; null where it is not, or there is no origin to resolve it against. */
