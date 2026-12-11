@@ -1,0 +1,172 @@
+{
+  "date": "2026-12-11",
+  "vm_release": "0.12.0",
+  "bytecode_version": 89,
+  "bundler": "esbuild 0.28.2",
+  "class_transform": "@babel/plugin-transform-classes 8.1.7",
+  "inputs_hash": "sha256:b7efcae1e2c893fa275571bc6f9bca5a05938ba5b5a90f2e80dab638dd7c47ed",
+  "scenarios": [
+    {
+      "scenario": "a start, a submit, a back and every screen to done",
+      "node_events": 60,
+      "vm_events": 60,
+      "node_transitions": 30,
+      "vm_transitions": 30,
+      "requests": 15,
+      "differences": 0
+    },
+    {
+      "scenario": "a read of a Journey by its id, and a read again",
+      "node_events": 8,
+      "vm_events": 8,
+      "node_transitions": 4,
+      "vm_transitions": 4,
+      "requests": 2,
+      "differences": 0
+    },
+    {
+      "scenario": "a submit answered with findings, then taken",
+      "node_events": 16,
+      "vm_events": 16,
+      "node_transitions": 8,
+      "vm_transitions": 8,
+      "requests": 4,
+      "differences": 0
+    },
+    {
+      "scenario": "the one refusal, for a missing Journey and for another visitor's",
+      "node_events": 8,
+      "vm_events": 8,
+      "node_transitions": 4,
+      "vm_transitions": 4,
+      "requests": 2,
+      "differences": 0
+    },
+    {
+      "scenario": "a start under a scope the server refuses",
+      "node_events": 4,
+      "vm_events": 4,
+      "node_transitions": 2,
+      "vm_transitions": 2,
+      "requests": 1,
+      "differences": 0
+    },
+    {
+      "scenario": "a waiting answer polled on its hint to done",
+      "node_events": 9,
+      "vm_events": 9,
+      "node_transitions": 4,
+      "vm_transitions": 4,
+      "requests": 2,
+      "differences": 0
+    },
+    {
+      "scenario": "a waiting answer with no hint, paused and polled again on return",
+      "node_events": 11,
+      "vm_events": 11,
+      "node_transitions": 4,
+      "vm_transitions": 4,
+      "requests": 2,
+      "differences": 0
+    },
+    {
+      "scenario": "a waiting answer kept when a poll fails in transit, then polled to a screen",
+      "node_events": 14,
+      "vm_events": 14,
+      "node_transitions": 6,
+      "vm_transitions": 6,
+      "requests": 3,
+      "differences": 0
+    },
+    {
+      "scenario": "a drawn screen read again and answered with the refusal",
+      "node_events": 8,
+      "vm_events": 8,
+      "node_transitions": 4,
+      "vm_transitions": 4,
+      "requests": 2,
+      "differences": 0
+    },
+    {
+      "scenario": "a submit answered with a waiting answer, polled to done",
+      "node_events": 13,
+      "vm_events": 13,
+      "node_transitions": 6,
+      "vm_transitions": 6,
+      "requests": 3,
+      "differences": 0
+    },
+    {
+      "scenario": "an answer that fails the guards, failing the Journey",
+      "node_events": 4,
+      "vm_events": 4,
+      "node_transitions": 2,
+      "vm_transitions": 2,
+      "requests": 1,
+      "differences": 0
+    },
+    {
+      "scenario": "Back from a screen the client cannot submit",
+      "node_events": 9,
+      "vm_events": 9,
+      "node_transitions": 4,
+      "vm_transitions": 4,
+      "requests": 2,
+      "differences": 0
+    },
+    {
+      "scenario": "a screen holding an element the client does not draw, its submit refused",
+      "node_events": 5,
+      "vm_events": 5,
+      "node_transitions": 2,
+      "vm_transitions": 2,
+      "requests": 1,
+      "differences": 0
+    },
+    {
+      "scenario": "a waiting answer for elements the named sets cannot draw, never polled",
+      "node_events": 5,
+      "vm_events": 5,
+      "node_transitions": 2,
+      "vm_transitions": 2,
+      "requests": 1,
+      "differences": 0
+    },
+    {
+      "scenario": "a host's own set named and its element drawn",
+      "node_events": 4,
+      "vm_events": 4,
+      "node_transitions": 2,
+      "vm_transitions": 2,
+      "requests": 1,
+      "differences": 0
+    },
+    {
+      "scenario": "the drawn screen kept after a submit fails in transit",
+      "node_events": 12,
+      "vm_events": 12,
+      "node_transitions": 6,
+      "vm_transitions": 6,
+      "requests": 3,
+      "differences": 0
+    },
+    {
+      "scenario": "a draft re-presenting the drawn screen",
+      "node_events": 11,
+      "vm_events": 11,
+      "node_transitions": 5,
+      "vm_transitions": 5,
+      "requests": 3,
+      "differences": 0
+    },
+    {
+      "scenario": "a draft answered DRAFT_NOT_SUPPORTED, and drafts off after it",
+      "node_events": 7,
+      "vm_events": 7,
+      "node_transitions": 2,
+      "vm_transitions": 2,
+      "requests": 2,
+      "differences": 0
+    }
+  ]
+}

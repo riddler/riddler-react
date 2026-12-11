@@ -147,10 +147,17 @@ drift fails the gate and nothing is fixed silently, so run
   Node built-in or global, a DOM global, a bare package specifier (`react` and
   `react-native` included) and `eval`, `new Function` or an alias of either,
   everywhere except where the two binding folders are admitted what they are
-  written against. A schema compiler is the same defect as `new Function`, but a
+  written against. It also refuses, everywhere, a call that depends on locale
+  data and a regular-expression feature the Hermes command-line VM refuses.
+  A schema compiler is the same defect as `new Function`, but a
   text scanner cannot recognise one by name, so that half of the rule is read in
   review. A finding is a hard stop: it is answered by changing the code, never
   by narrowing the rule.
+- `scripts/hermes-conformance.mjs` runs the core under the Hermes command-line
+  VM and under Node and compares the two; it needs a directory holding the VM
+  and the bundling tools, so it is a step run by hand, not a gate stage. Its
+  record is `conformance/engine-proof.json`, and the suite holds the README
+  and that record to each other.
 - `scripts/publish-guard.mjs` is the `prepack` hook. It is run by a pack or a
   publish, which an agent never does, so it is not a gate stage.
 

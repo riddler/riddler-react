@@ -198,3 +198,72 @@ describe("the scanned set", () => {
     expect(status).toBe(0);
   });
 });
+
+describe("what the Hermes VM lacks", () => {
+  /** The rules a one-line `src/core` file fires. */
+  function fired(line: string): string[] {
+    const { output } = runChecker([tree({ "core/check.ts": `${line}\n` })]);
+    return firedRules(output);
+  }
+
+  /** True when a one-line `src/core` file is reported clean: a crash is not clean. */
+  function clean(line: string): boolean {
+    const { status, output } = runChecker([tree({ "core/check.ts": `${line}\n` })]);
+    return status === 0 && output.includes("clean");
+  }
+
+  // Sabotage: widening the named-group rule's anchor to every `(?<` turns
+  // this red. The VM runs a lookbehind, positive and negative, so neither is
+  // refused.
+  it("leaves a lookbehind alone, the VM runs one", () => {
+    expect(clean("const a = /(?<=$)d+/.exec(text);")).toBe(true);
+    expect(clean("const a = /(?<!$)d+/.exec(text);")).toBe(true);
+  });
+
+  // Sabotage: dropping either alternative of the named-group rule turns the
+  // matching case red.
+  it("refuses a named group in a literal and in the constructor's text, and a named back-reference", () => {
+    expect(fired("const a = /(?<year>\\d{4})/;")).toEqual(["regexp-named-group"]);
+    expect(fired('const a = new RegExp("(?<year>\\\\d{4})");')).toEqual(["regexp-named-group"]);
+    expect(fired("const a = /(a)\\k<one>/;")).toEqual(["regexp-named-group"]);
+  });
+
+  // Sabotage: narrowing the property-escape rule to the lower-case form
+  // turns this red.
+  it("refuses a Unicode property escape, either case", () => {
+    expect(fired("const a = /\\P{L}/u;")).toEqual(["regexp-unicode-property"]);
+    expect(fired('const a = new RegExp("\\\\p{Lu}", "u");')).toEqual(["regexp-unicode-property"]);
+  });
+
+  // Sabotage: reading only the first flag of the constructor's flags turns
+  // the second case red; refusing every flags argument turns the third red;
+  // letting the call's text run past the end of its statement turns the
+  // fourth red.
+  it("refuses the match-indices and set-notation flags handed to the constructor", () => {
+    expect(fired('const a = new RegExp("a", "v");')).toEqual(["regexp-flag"]);
+    expect(fired('const a = new RegExp("a", "gd");')).toEqual(["regexp-flag"]);
+    expect(clean('const a = new RegExp("a", "gimsuy");')).toBe(true);
+    expect(clean('const a = new RegExp("a", "g"); log("x", "d");')).toBe(true);
+  });
+
+  // Sabotage: dropping any alternative of the locale rule turns the matching
+  // case red; the plain code-unit comparison stays quiet.
+  it("refuses locale data in each shape, and leaves a code-unit comparison alone", () => {
+    expect(fired("const f = new Intl.DateTimeFormat();")).toEqual(["locale-sensitive"]);
+    expect(fired('const f = globalThis.Intl["NumberFormat"];')).toEqual(["locale-sensitive"]);
+    expect(fired("const s = when.toLocaleDateString();")).toEqual(["locale-sensitive"]);
+    expect(fired('const s = name.toLocaleUpperCase("tr");')).toEqual(["locale-sensitive"]);
+    expect(fired("const s = a.localeCompare(b);")).toEqual(["locale-sensitive"]);
+    expect(fired('const has = typeof Intl !== "undefined";')).toEqual(["locale-sensitive"]);
+    expect(fired("const I = Intl;")).toEqual(["locale-sensitive"]);
+    expect(clean("const s = a < b ? -1 : 1;")).toBe(true);
+  });
+
+  // Sabotage: exempting the binding folders from these rules turns this red.
+  it("refuses them in a binding folder as well", () => {
+    const { output } = runChecker([
+      tree({ "native/view.ts": "const s = when.toLocaleTimeString();\n" }),
+    ]);
+    expect(firedRules(output)).toEqual(["locale-sensitive"]);
+  });
+});
