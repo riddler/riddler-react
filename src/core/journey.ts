@@ -1,9 +1,11 @@
 // The Journey's state: a pure state machine over a `JourneyTransport`.
 //
 // It holds one Journey for one client and moves it through the seven
-// statuses of ADR-0001's `JourneyStatus`. It schedules nothing, fetches
-// nothing and touches no DOM: every change comes from a call a host makes or
-// from a transport call it made settling. A binding reads it with
+// statuses of ADR-0001's `JourneyStatus`. It fetches nothing and touches no
+// DOM: every change comes from a call a host makes, from a transport call it
+// made settling, or from a poll of a waiting answer, timed through the
+// scheduler seam (`scheduler.ts`) so that no timer is held here (ADR-0001,
+// Decision 14). A binding reads it with
 // `subscribe` and `getSnapshot`, the pair React's `useSyncExternalStore`
 // takes; `getSnapshot` answers the same object until the state changes.
 //
@@ -22,6 +24,7 @@
 import type { JourneyElement } from "./elements.generated.js";
 import type { JourneyAnswer, JourneyFinding, JourneyScopeInput } from "./envelope.js";
 import { areElements, isAnswer, isPayload, undrawnElements } from "./guards.js";
+import { type PollScheduler, timeoutScheduler } from "./scheduler.js";
 import { JourneyError, type JourneyTransport, type Responses } from "./transport.js";
 
 /** Where a Journey is for the client (ADR-0001, "TypeScript signatures"). */
@@ -59,6 +62,9 @@ export interface JourneySnapshot {
    * True when the drawn screen holds an element, at any depth of a `group` or
    * a `row`, whose type the client does not draw. A submit of a blocked
    * screen is refused before the transport is called; Back is not blocked.
+   * Also true for a waiting answer whose `reason` is `unsupported_elements`:
+   * the server will not present the screen to the sets the client names, so
+   * it is shown with the same notice and never polled (ADR-0001, Decision 5).
    */
   readonly blocked: boolean;
   /** The elements of the drawn screen the client does not draw, each the object the answer carries. */
@@ -66,7 +72,9 @@ export interface JourneySnapshot {
   /**
    * Why the Journey is refused or failed; or, with the status still
    * `screen`, why the last submit or back failed in transit, the drawn
-   * screen kept so the visitor can try the move again. Null otherwise.
+   * screen kept so the visitor can try the move again; or, with the status
+   * still `waiting`, why the last read failed in transit, the waiting answer
+   * kept and the next poll scheduled. Null otherwise.
    */
   readonly error: JourneyError | null;
 }
@@ -81,6 +89,35 @@ export interface JourneyMachineOptions {
    * screen it is on (ADR-0001, Decision 7).
    */
   draws: Iterable<string>;
+  /** How a waiting answer is polled; each field has a default. */
+  polling?: PollingOptions;
+}
+
+/** How a waiting answer is polled (ADR-0001, Decision 14). */
+export interface PollingOptions {
+  /** The shortest wait before a poll, in milliseconds; 1000 by default. */
+  floorMs?: number;
+  /** The longest wait before a poll, in milliseconds; 30000 by default. */
+  capMs?: number;
+  /** The wait where the answer's `retryAfterMs` is null, in milliseconds; 3000 by default. */
+  nullHintMs?: number;
+  /** What times a poll; the engine's own `setTimeout` by default. */
+  scheduler?: PollScheduler;
+}
+
+/** The polling numbers used where a host passes none (ADR-0001, Decision 14). */
+export const pollingDefaults = Object.freeze({ floorMs: 1000, capMs: 30000, nullHintMs: 3000 });
+
+/** The waiting reason the server answers for a screen the named sets cannot draw. */
+export const unsupportedElements = "unsupported_elements";
+
+/** How long to wait before polling a waiting answer whose hint is `retryAfterMs`. */
+export function pollDelay(
+  retryAfterMs: number | null,
+  numbers: { floorMs: number; capMs: number; nullHintMs: number } = pollingDefaults,
+): number {
+  if (retryAfterMs === null || Number.isNaN(retryAfterMs)) return numbers.nullHintMs;
+  return Math.min(numbers.capMs, Math.max(numbers.floorMs, retryAfterMs));
 }
 
 export interface JourneyMachine {
@@ -91,12 +128,29 @@ export interface JourneyMachine {
   start(request: { path: string; scope: JourneyScopeInput }): Promise<void>;
   /** Reads the Journey `journey`, to draw where it is. */
   resume(journey: string): Promise<void>;
-  /** Reads the current Journey again; ignored while a call is in flight. */
+  /**
+   * Reads the current Journey again; ignored while a call is in flight. A
+   * read of a waiting answer that fails in transit keeps the waiting answer,
+   * as a poll does.
+   */
   read(): Promise<void>;
   /** Submits the drawn screen with `outcome`; ignored unless a screen is drawn and nothing is in flight. */
   submit(outcome: string, responses: Responses): Promise<void>;
   /** Goes back from the drawn screen; ignored unless its `moves.back` is true and nothing is in flight. */
   back(): Promise<void>;
+  /**
+   * Stops polling, as while the page is hidden or the app is in the
+   * background: a scheduled poll is cancelled and none is scheduled until
+   * `resumePolling`. A read already in flight settles as usual.
+   */
+  pausePolling(): void;
+  /**
+   * Polls again after `pausePolling`: a waiting Journey is read once at
+   * once, unless a read is already in flight, and the hint governs after
+   * that; with nothing subscribed, the read is made on the next subscribe.
+   * Ignored unless paused.
+   */
+  resumePolling(): void;
 }
 
 const noFindings: readonly JourneyFinding[] = Object.freeze([]);
@@ -136,6 +190,21 @@ export function createJourneyMachine(options: JourneyMachineOptions): JourneyMac
   // call changes the state only while its token is still the latest, so a
   // start or a resume made later wins over an earlier call still in flight.
   let latest = 0;
+  const numbers = {
+    floorMs: wait(options.polling?.floorMs, pollingDefaults.floorMs),
+    capMs: wait(options.polling?.capMs, pollingDefaults.capMs),
+    nullHintMs: wait(options.polling?.nullHintMs, pollingDefaults.nullHintMs),
+  };
+  const scheduler = options.polling?.scheduler ?? timeoutScheduler;
+  // The one scheduled poll, if any: its ticket and the function that cancels
+  // it. A task whose ticket is no longer the current one does nothing, so a
+  // scheduler that runs a cancelled task anyway cannot start a second read.
+  let pollTicket: object | null = null;
+  let cancelPoll: (() => void) | null = null;
+  let paused = false;
+  // A resume made while nothing subscribed owes its one read to the next
+  // subscriber, which would otherwise wait out a whole hint.
+  let readOwed = false;
 
   function set(next: Partial<JourneySnapshot>): void {
     snapshot = Object.freeze({ ...snapshot, ...next });
@@ -146,13 +215,71 @@ export function createJourneyMachine(options: JourneyMachineOptions): JourneyMac
         listener();
       } catch {}
     }
+    updatePoll();
+  }
+
+  /** True while a poll should be scheduled: a waiting answer worth asking again, watched, not paused. */
+  function shouldPoll(): boolean {
+    const { status, answer, pending } = snapshot;
+    if (status !== "waiting" || pending || paused || listeners.size === 0) return false;
+    return answer?.__typename === "JourneyWaiting" && answer.reason !== unsupportedElements;
+  }
+
+  function stopPoll(): void {
+    const cancel = cancelPoll;
+    pollTicket = null;
+    cancelPoll = null;
+    if (cancel === null) return;
+    try {
+      cancel();
+    } catch {}
+  }
+
+  /** Schedules the next poll where one should be and none is, and cancels one that should not be. */
+  function updatePoll(): void {
+    if (!shouldPoll()) {
+      stopPoll();
+      return;
+    }
+    if (pollTicket !== null) return;
+    const answer = snapshot.answer as Extract<JourneyAnswer, { __typename: "JourneyWaiting" }>;
+    const ticket = {};
+    pollTicket = ticket;
+    let cancel: () => void;
+    try {
+      cancel = scheduler.schedule(
+        () => {
+          if (pollTicket !== ticket) return;
+          pollTicket = null;
+          cancelPoll = null;
+          if (shouldPoll()) void read();
+        },
+        pollDelay(answer.retryAfterMs, numbers),
+      );
+    } catch {
+      // A scheduler that throws schedules nothing; the Journey stays waiting.
+      if (pollTicket === ticket) pollTicket = null;
+      return;
+    }
+    if (pollTicket === ticket) cancelPoll = cancel;
+  }
+
+  function read(): Promise<void> {
+    const { journey } = snapshot;
+    if (journey === null || snapshot.pending) return Promise.resolve();
+    return call(
+      {},
+      () => transport.read({ journey, supports }),
+      (answer) => showAnswer(answer, journey),
+      "waiting",
+    );
   }
 
   function call<T>(
     patch: Partial<JourneySnapshot>,
     operation: () => Promise<T>,
     settle: (value: T) => void,
-    keepScreen = false,
+    keep: "screen" | "waiting" | null = null,
   ): Promise<void> {
     latest += 1;
     const token = latest;
@@ -173,12 +300,12 @@ export function createJourneyMachine(options: JourneyMachineOptions): JourneyMac
         }
       },
       (reason: unknown) => {
-        if (token === latest) rejected(reason, keepScreen);
+        if (token === latest) rejected(reason, keep);
       },
     );
   }
 
-  function rejected(reason: unknown, keepScreen: boolean): void {
+  function rejected(reason: unknown, keep: "screen" | "waiting" | null): void {
     // A value that is not a `JourneyError` is replaced, never copied: its
     // message could carry anything the adapter saw, a response included.
     const error = isJourneyError(reason)
@@ -190,8 +317,10 @@ export function createJourneyMachine(options: JourneyMachineOptions): JourneyMac
     // A submit or a back that failed in transit leaves the drawn screen as
     // it was, its findings included, so a network blip strands no one and
     // the move can be made again. A refusal, an invalid scope and every
-    // other kind end what the client may show, as on any other call.
-    if (keepScreen && error.kind === "transport" && snapshot.status === "screen") {
+    // other kind end what the client may show, as on any other call. A
+    // read of a waiting answer that failed in transit keeps the waiting
+    // answer the same way, and the next poll is scheduled on its hint.
+    if (keep !== null && error.kind === "transport" && snapshot.status === keep) {
       set({ pending: false, error });
       return;
     }
@@ -214,7 +343,11 @@ export function createJourneyMachine(options: JourneyMachineOptions): JourneyMac
       return;
     }
     if (!isScreen(answer)) {
-      set({ ...cleared, status: statusOf(answer), journey, answer });
+      // A waiting answer for elements the named sets cannot draw is shown
+      // with the blocked-screen notice; it is never polled (`shouldPoll`).
+      const blocked =
+        answer.__typename === "JourneyWaiting" && answer.reason === unsupportedElements;
+      set({ ...cleared, status: statusOf(answer), journey, answer, blocked });
       return;
     }
     const undrawn = undrawnElements(answer.elements, draws);
@@ -263,8 +396,17 @@ export function createJourneyMachine(options: JourneyMachineOptions): JourneyMac
 
     subscribe(listener) {
       listeners.add(listener);
+      if (readOwed) {
+        readOwed = false;
+        if (shouldPoll()) {
+          stopPoll();
+          void read();
+        }
+      }
+      updatePoll();
       return () => {
         listeners.delete(listener);
+        updatePoll();
       };
     },
 
@@ -284,15 +426,7 @@ export function createJourneyMachine(options: JourneyMachineOptions): JourneyMac
       );
     },
 
-    read() {
-      const { journey } = snapshot;
-      if (journey === null || snapshot.pending) return Promise.resolve();
-      return call(
-        {},
-        () => transport.read({ journey, supports }),
-        (answer) => showAnswer(answer, journey),
-      );
-    },
+    read,
 
     submit(outcome, responses) {
       const { journey, answer } = snapshot;
@@ -308,7 +442,7 @@ export function createJourneyMachine(options: JourneyMachineOptions): JourneyMac
         {},
         () => transport.submit({ journey, screen, outcome, responses, supports }),
         showPayload,
-        true,
+        "screen",
       );
     },
 
@@ -322,9 +456,34 @@ export function createJourneyMachine(options: JourneyMachineOptions): JourneyMac
       }
       const screen = screenKey(answer);
       if (screen === null) return Promise.resolve();
-      return call({}, () => transport.back({ journey, screen, supports }), showPayload, true);
+      return call({}, () => transport.back({ journey, screen, supports }), showPayload, "screen");
+    },
+
+    pausePolling() {
+      paused = true;
+      readOwed = false;
+      stopPoll();
+    },
+
+    resumePolling() {
+      if (!paused) return;
+      paused = false;
+      // One read on return, then the hint governs; a read still in flight
+      // is not doubled, and its answer schedules the next poll.
+      if (shouldPoll()) {
+        stopPoll();
+        void read();
+        return;
+      }
+      readOwed = listeners.size === 0;
+      updatePoll();
     },
   };
+}
+
+/** A host's wait in milliseconds, or `fallback` where it is not a finite number of zero or more. */
+function wait(value: number | undefined, fallback: number): number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : fallback;
 }
 
 /** What every new answer, refusal and failure resets. */
