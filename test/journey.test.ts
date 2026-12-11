@@ -146,9 +146,9 @@ function record(machine: JourneyMachine): JourneySnapshot[] {
 }
 
 describe("the core entry point", () => {
-  it("exports JourneyError and no state machine", () => {
+  it("exports JourneyError and the built-in transport, and no state machine", () => {
     expect(core.JourneyError).toBe(JourneyError);
-    expect(Object.keys(core).sort()).toEqual(["JourneyError"]);
+    expect(Object.keys(core).sort()).toEqual(["JourneyError", "graphqlTransport"]);
   });
 
   it("builds a JourneyError carrying its kind", () => {
@@ -289,8 +289,9 @@ describe("the statuses", () => {
   });
 
   it("fails on a rejection that is not a JourneyError, and copies nothing from it", async () => {
-    const { fake, machine } = await onNameScreen();
-    void machine.submit("next", { given_name: "Ada" });
+    const fake = fakeTransport();
+    const machine = createJourneyMachine({ transport: fake.transport });
+    void machine.start({ path: "patron_registration", scope });
     await fake.fail(new Error("request body: Ada"));
     const { status, error } = machine.getSnapshot();
     expect(status).toBe("failed");
@@ -342,6 +343,95 @@ describe("the statuses", () => {
       findings: [why],
       screenFindings: [why],
     });
+  });
+});
+
+describe("a submit or a back that fails in transit", () => {
+  it("keeps the drawn screen on a submit, with the error beside it, and lets it be sent again", async () => {
+    const { fake, machine } = await onNameScreen();
+    void machine.submit("next", { given_name: "Ada" });
+    const offline = new JourneyError("transport", "the request failed before an answer arrived");
+    await fake.fail(offline);
+    expect(machine.getSnapshot()).toMatchObject({
+      status: "screen",
+      journey: "journey-1",
+      answer: nameScreen,
+      pending: false,
+      error: offline,
+    });
+    void machine.submit("next", { given_name: "Ada" });
+    expect(fake.calls).toHaveLength(3);
+    expect(fake.calls[2]?.operation).toBe("submit");
+    await fake.answer(payload(pinScreen));
+    expect(machine.getSnapshot()).toMatchObject({
+      status: "screen",
+      answer: pinScreen,
+      error: null,
+    });
+  });
+
+  it("keeps the drawn screen and its findings on a back", async () => {
+    const { fake, machine } = await onNameScreen();
+    void machine.submit("next", {});
+    const why = finding("given_name");
+    await fake.answer(payload(null, [why]));
+    void machine.back();
+    const offline = new JourneyError("transport", "the server answered HTTP status 503");
+    await fake.fail(offline);
+    expect(machine.getSnapshot()).toMatchObject({
+      status: "screen",
+      answer: nameScreen,
+      findings: [why],
+      pending: false,
+      error: offline,
+    });
+  });
+
+  it("clears the kept error when the next submit is answered with findings", async () => {
+    const { fake, machine } = await onNameScreen();
+    void machine.submit("next", {});
+    await fake.fail(new JourneyError("transport", "offline"));
+    void machine.submit("next", {});
+    await fake.answer(payload(null, [finding("given_name")]));
+    expect(machine.getSnapshot()).toMatchObject({ status: "screen", error: null });
+  });
+
+  it("keeps the screen on a rejection that is not a JourneyError, and copies nothing from it", async () => {
+    const { fake, machine } = await onNameScreen();
+    void machine.submit("next", { given_name: "Ada" });
+    await fake.fail(new Error("request body: Ada"));
+    const { status, answer, error } = machine.getSnapshot();
+    expect(status).toBe("screen");
+    expect(answer).toBe(nameScreen);
+    expect(error?.kind).toBe("transport");
+    expect(error?.message).not.toContain("Ada");
+    expect(JSON.stringify(machine.getSnapshot())).not.toContain("Ada");
+  });
+
+  it("still ends the screen on a refusal and on any kind that is not transport", async () => {
+    for (const kind of ["refused", "invalid_scope", "draft_not_supported"] as const) {
+      const { fake, machine } = await onNameScreen();
+      void machine.submit("next", {});
+      await fake.fail(new JourneyError(kind, kind));
+      expect(machine.getSnapshot()).toMatchObject({
+        status: kind === "refused" ? "refused" : "failed",
+        answer: null,
+      });
+    }
+  });
+
+  it("still fails a start, a resume and a read that fail in transit", async () => {
+    const offline = () => new JourneyError("transport", "offline");
+    const started = fakeTransport();
+    const a = createJourneyMachine({ transport: started.transport });
+    void a.start({ path: "patron_registration", scope });
+    await started.fail(offline());
+    expect(a.getSnapshot()).toMatchObject({ status: "failed", answer: null });
+
+    const { fake, machine } = await onNameScreen();
+    void machine.read();
+    await fake.fail(offline());
+    expect(machine.getSnapshot()).toMatchObject({ status: "failed", answer: null });
   });
 });
 
@@ -574,7 +664,7 @@ describe("responses", () => {
 });
 
 describe("no timer, no fetch, no DOM", () => {
-  it("is written without any", () => {
+  it("is written without any in the machine and the seam", () => {
     for (const file of ["../src/core/journey.ts", "../src/core/transport.ts"]) {
       const source = readFileSync(fileURLToPath(new URL(file, import.meta.url)), "utf8");
       expect(source).not.toMatch(

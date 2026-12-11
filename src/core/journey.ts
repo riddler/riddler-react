@@ -54,7 +54,11 @@ export interface JourneySnapshot {
   readonly screenFindings: readonly JourneyFinding[];
   /** True while a transport call this machine made has not settled. */
   readonly pending: boolean;
-  /** Why the Journey is refused or failed; null otherwise. */
+  /**
+   * Why the Journey is refused or failed; or, with the status still
+   * `screen`, why the last submit or back failed in transit, the drawn
+   * screen kept so the visitor can try the move again. Null otherwise.
+   */
   readonly error: JourneyError | null;
 }
 
@@ -135,6 +139,7 @@ export function createJourneyMachine(options: JourneyMachineOptions): JourneyMac
     patch: Partial<JourneySnapshot>,
     operation: () => Promise<T>,
     settle: (value: T) => void,
+    keepScreen = false,
   ): Promise<void> {
     latest += 1;
     const token = latest;
@@ -155,12 +160,12 @@ export function createJourneyMachine(options: JourneyMachineOptions): JourneyMac
         }
       },
       (reason: unknown) => {
-        if (token === latest) rejected(reason);
+        if (token === latest) rejected(reason, keepScreen);
       },
     );
   }
 
-  function rejected(reason: unknown): void {
+  function rejected(reason: unknown, keepScreen: boolean): void {
     // A value that is not a `JourneyError` is replaced, never copied: its
     // message could carry anything the adapter saw, a response included.
     const error = isJourneyError(reason)
@@ -169,6 +174,14 @@ export function createJourneyMachine(options: JourneyMachineOptions): JourneyMac
           "transport",
           "the transport rejected with a value that is not a JourneyError",
         );
+    // A submit or a back that failed in transit leaves the drawn screen as
+    // it was, its findings included, so a network blip strands no one and
+    // the move can be made again. A refusal, an invalid scope and every
+    // other kind end what the client may show, as on any other call.
+    if (keepScreen && error.kind === "transport" && snapshot.status === "screen") {
+      set({ pending: false, error });
+      return;
+    }
     set({
       ...cleared,
       status: error.kind === "refused" ? "refused" : "failed",
@@ -214,6 +227,7 @@ export function createJourneyMachine(options: JourneyMachineOptions): JourneyMac
       pending: false,
       status: "screen",
       journey: payload.journey,
+      error: null,
       ...placed(payload.findings, drawn),
     });
   }
@@ -266,6 +280,7 @@ export function createJourneyMachine(options: JourneyMachineOptions): JourneyMac
         {},
         () => transport.submit({ journey, screen, outcome, responses, supports }),
         showPayload,
+        true,
       );
     },
 
@@ -279,7 +294,7 @@ export function createJourneyMachine(options: JourneyMachineOptions): JourneyMac
       }
       const screen = screenKey(answer);
       if (screen === null) return Promise.resolve();
-      return call({}, () => transport.back({ journey, screen, supports }), showPayload);
+      return call({}, () => transport.back({ journey, screen, supports }), showPayload, true);
     },
   };
 }
