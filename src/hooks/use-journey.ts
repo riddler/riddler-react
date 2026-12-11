@@ -42,6 +42,18 @@ export interface JourneyInternals {
 
 const internals = new WeakMap<JourneyHandle, JourneyInternals>();
 
+/** The start or resume one machine was asked for, as the next machine built for the same Journey reads it. */
+interface Begun {
+  readonly machine: JourneyMachine;
+  readonly key: string;
+  /** False while the effect that asked for it is torn down. */
+  live: boolean;
+  /** Settles once its start or resume, and every one it waited for, has settled. */
+  settled: Promise<void>;
+  /** The Journey it holds, or else the one the machine before it held. */
+  journey(): string | null;
+}
+
 /** The machine, the snapshot, the store and the registry behind a handle `useJourney` answered. */
 export function internalsOf(handle: JourneyHandle): JourneyInternals | undefined {
   return internals.get(handle);
@@ -111,9 +123,12 @@ export function createUseJourney(
     // One start or resume per machine and per Journey asked for, so a
     // development double effect starts no second Journey. A machine built
     // again for the same Journey asked for - the host changed its sets, its
-    // components' types or its draft setting - resumes the Journey the last
-    // machine held rather than starting another.
-    const begun = useRef<{ machine: JourneyMachine; key: string } | null>(null);
+    // components' types or its draft setting - first waits for the last
+    // machine's start or resume to settle, then resumes the Journey that one
+    // holds, so a start still in flight at the rebuild is never sent twice;
+    // only where the last start failed and holds no Journey does it start
+    // again.
+    const begun = useRef<Begun | null>(null);
     const startKey =
       journey !== undefined
         ? JSON.stringify(["journey", journey])
@@ -121,20 +136,42 @@ export function createUseJourney(
           ? JSON.stringify(["start", start.path, start.scope.kind, start.scope.id])
           : null;
     useEffect(() => {
-      if (startKey === null) return;
+      if (startKey === null) return undefined;
       const last = begun.current;
-      if (last !== null && last.machine === machine && last.key === startKey) return;
-      begun.current = { machine, key: startKey };
-      const held =
-        last !== null && last.key === startKey ? last.machine.getSnapshot().journey : null;
+      if (last !== null && last.machine === machine && last.key === startKey) {
+        last.live = true;
+        return () => {
+          last.live = false;
+        };
+      }
+      const previous = last !== null && last.key === startKey ? last : null;
+      const entry: Begun = {
+        machine,
+        key: startKey,
+        live: true,
+        settled: Promise.resolve(),
+        journey: () => machine.getSnapshot().journey ?? previous?.journey() ?? null,
+      };
+      begun.current = entry;
       const asked = JSON.parse(startKey) as [string, ...string[]];
-      if (held !== null) void machine.resume(held);
-      else if (asked[0] === "journey") void machine.resume(asked[1] as string);
-      else
-        void machine.start({
+      const begin = (): Promise<void> => {
+        const held = previous?.journey() ?? null;
+        if (held !== null) return machine.resume(held);
+        if (asked[0] === "journey") return machine.resume(asked[1] as string);
+        return machine.start({
           path: asked[1] as string,
           scope: { kind: asked[2] as string, id: asked[3] as string },
         });
+      };
+      entry.settled =
+        previous === null
+          ? begin()
+          : previous.settled.then(() =>
+              entry.live && begun.current === entry ? begin() : undefined,
+            );
+      return () => {
+        entry.live = false;
+      };
     }, [machine, startKey]);
 
     useEffect(() => {
