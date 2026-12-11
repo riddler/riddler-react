@@ -10,15 +10,15 @@ One package, three entry points:
 | `@riddler/react/native` | the React Native binding |
 | `@riddler/react/core` | the headless core both bindings share |
 
-**This is the start of the package, not a usable library.** The only version
-on the registry is a 0.0.0 placeholder that contains no code, and no entry
+**This is the start of the package, not a usable library.** No code is published:
+the registry holds only 0.0.0 placeholders that contain no code, and no entry
 point here exports anything yet. What exists is the
 scaffold: the build, the quality gate and the three empty entry points.
 
 ## Install
 
-The only published version is a 0.0.0 placeholder that contains no code. When
-the first real version is published, the install will be:
+No code is published: every version on the registry is a 0.0.0 placeholder, and
+the latest is 0.0.0. When the first real version is published, the install will be:
 
 ```bash
 pnpm add @riddler/react@^0.1.0
