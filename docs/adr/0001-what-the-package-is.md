@@ -708,3 +708,35 @@ what a host passes or calls.
 The draft's rule in Decision 11, that every secret question on the drawn
 screen is left out of a draft before the request is built, belongs to the
 draft itself (Decision 12), which the core does not send yet.
+
+## Note, 2026-12-11: how the core sends a draft
+
+Decision 12 is now sent by the core, behind the machine's `draft`
+(`createJourneyMachine`, `src/core/journey.ts`), which the hooks have yet to
+call. The readings it takes, 2026-12-11; none changes what a host passes or
+calls, and `drafts` keeps the name and place the signatures give it.
+
+- **Which secret questions are left out.** Every `secret_question` on the
+  drawn screen, at any depth, is left out by its key: inside a `group` or a
+  `row`, and inside any other element that holds elements, drawn or not
+  (`withoutSecrets`). The draft is a copy built when it is asked for, and a
+  draft held behind one in flight is narrowed again against the screen drawn
+  when it is sent, since the answer before it may have drawn a secret
+  question the screen did not hold.
+- **A draft is not a move.** It never sets `pending`, so a submit or a back
+  is never held behind it, and a draft is ignored while a move is in flight.
+  A move, a read, a start or a resume made while a draft is in flight wins:
+  the draft's answer is dropped, and a draft held behind it is not sent.
+- **What the answer replaces.** Only a screen of the same key replaces the
+  drawn one; the status, the Journey, the error and the findings of the last
+  move stay, the findings placed again on the elements now drawn, and
+  `blocked` and `undrawn` are read from the new screen. The same key is how
+  a binding tells a re-present from a step. Nothing the visitor typed is in
+  the snapshot, before or after: the hooks hold it.
+- **A draft that fails shows nothing.** An answer that is not a screen of
+  the same key, an answer that fails the guards, a rejection of any kind and
+  a transport that throws all leave the snapshot as it was; no draft
+  failure fails the Journey or sets its error. Drafts stay on after such a
+  failure. `DRAFT_NOT_SUPPORTED` alone turns them off, for that Journey's id:
+  a resume of it keeps them off, and a Journey under another id has the
+  host's setting again.
