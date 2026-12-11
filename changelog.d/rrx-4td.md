@@ -1,0 +1,7 @@
+### Added
+
+- `@riddler/react` draws every element type riddler presents with an unstyled default component, exported as `defaultComponents`; each draws plain HTML with a `riddler-` class and `data-riddler-*` attributes, and no stylesheet ships.
+- The `Journey` component lays out a screen: its title, its progress, the findings beside the elements they name and the rest above the screen, the notice and disabled buttons of a blocked screen, and Back where the screen offers it, Back staying enabled on a blocked screen.
+- `Journey` takes `className`, `unknownText`, `backLabel`, `progressLabel` and `heldText`, each replacing a class or a default text.
+- An image or a link whose URL is host-relative is drawn resolved against the `baseUrl` option; an image is otherwise drawn only from an `https:` or `data:` URL, and a link only to an `https:` URL.
+- A datetime question sends the wall time picked with the device zone's offset, or with the offset a host's `zoneOffset` answers for its `timeZone`.

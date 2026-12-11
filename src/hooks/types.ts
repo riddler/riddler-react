@@ -4,7 +4,7 @@
 // re-exports them; this folder is not an entry point of its own.
 
 import type { ComponentType, ReactNode } from "react";
-import type { JourneyElement } from "../core/elements.generated.js";
+import type { JourneyElement, RiddlerElement } from "../core/elements.generated.js";
 import type { JourneyAnswer, JourneyFinding, JourneyScopeInput } from "../core/envelope.js";
 import type { JourneyStatus } from "../core/journey.js";
 import type { JourneyTransport } from "../core/transport.js";
@@ -40,6 +40,22 @@ export interface ElementProps<E extends JourneyElement = JourneyElement> {
  */
 export type ComponentMap = { [type: string]: ComponentType<ElementProps<never>> };
 
+/** riddler's element of the type `T`. */
+export type RiddlerElementOf<T extends RiddlerElement["type"]> = Extract<
+  RiddlerElement,
+  { type: T }
+>;
+
+/**
+ * riddler's twelve types, each to a component written for its own element:
+ * the type of a binding's `defaultComponents`. A default read back out of it
+ * is a function of its own element's props, so a host draws or wraps it with
+ * no cast, and it is accepted wherever a `ComponentMap` is.
+ */
+export type RiddlerComponents = {
+  readonly [T in RiddlerElement["type"]]: (props: ElementProps<RiddlerElementOf<T>>) => ReactNode;
+};
+
 /** What `useJourney` is handed. */
 export interface UseJourneyOptions {
   transport: JourneyTransport;
@@ -52,8 +68,27 @@ export interface UseJourneyOptions {
   sets?: readonly string[];
   /** Off unless true (ADR-0001, Decision 12). */
   drafts?: boolean;
-  /** A zone name; the device's own zone where absent (ADR-0001, Decision 15). */
+  /**
+   * A zone name, such as `"America/Denver"`, that a datetime question is
+   * drawn and sent in, in place of the device's own zone; read only beside
+   * `zoneOffset` (ADR-0001, Decision 15, and its Note of 2026-12-11).
+   */
   timeZone?: string;
+  /**
+   * The offset `timeZone` has at a wall time, in whole minutes east of UTC
+   * (`-420` seven hours behind it). It is handed the wall time,
+   * `YYYY-MM-DDTHH:MM` or `YYYY-MM-DDTHH:MM:SS`, and the zone's name, and for
+   * a wall time the zone skips or passes twice it answers the offset in force
+   * before the change. Read only beside `timeZone`: where either is absent,
+   * the device's own offset is read from `Date`.
+   */
+  zoneOffset?: (wallTime: string, timeZone: string) => number;
+  /**
+   * The origin a host-relative `src` or `href`, one opening on a single `/`,
+   * is resolved against, such as `"https://library.example"`. Where it is
+   * absent such an image or link is not drawn.
+   */
+  baseUrl?: string;
 }
 
 /** What `useJourney` answers: where the Journey is, and the moves a host makes. */

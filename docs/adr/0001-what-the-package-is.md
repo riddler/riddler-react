@@ -745,3 +745,111 @@ calls, and `drafts` keeps the name and place the signatures give it.
   failure. `DRAFT_NOT_SUPPORTED` alone turns them off, for each Journey id
   that answers it: a resume of any of them keeps them off, and a Journey
   under another id has the host's setting.
+
+## Note, 2026-12-11: the DOM components, the Journey component's names and a host's zone
+
+The React DOM binding now ships its default components and the `Journey`
+component (`defaultComponents` in `src/react/components.ts`, `Journey` in
+`src/react/journey.ts`). "What this does not decide" left open the names of
+the options that change the notice's sentence and an element's class, and
+what a visitor is shown for progress; the names and defaults below, and the
+`zoneOffset` option, were ruled by the operator, 2026-12-11. The rest of this
+Note is this record's own reading, taken the same day. The record stays
+`proposed`.
+
+**The `Journey` component's props.** `Journey` takes the hook's options and
+five of its own, each optional, each a value the host may replace:
+
+| Prop | What it changes | Where absent |
+|---|---|---|
+| `className` | classes added to the screen's own `riddler-screen`, on its root `section` | the screen's own class alone |
+| `unknownText` | the notice on a blocked screen (Decision 7) | "Part of this screen cannot be shown here, so it cannot be sent." |
+| `backLabel` | the Back control's text | "Back" |
+| `progressLabel` | the accessible name of the progress bar | "Progress" |
+| `heldText` | what a `secret_question` presented with `held` true shows | "A value is held." |
+
+Each default is riddler_live_view's at `v0.3.0`: the `unknown_text`,
+`label`, `progress_label` and `held_text` attributes of its `elements/1`,
+`back/1`, `frame/1` and `secret_question/1` (`RiddlerLiveView.Components`).
+Each default component carries a fixed class, `riddler-` and its type
+(`riddler-heading`, `riddler-text-question`), as riddler_live_view's do;
+there is no option for a class per type. A host that wants another class on
+one type replaces or wraps that type's default.
+
+**Progress** is a `progress` element whose `value` is the step and whose
+`max` is the number of steps, holding the text `step / of` (`2 / 5`), with
+`progressLabel` as its `aria-label`. It is drawn only where the answer
+carries `progress`.
+
+**Findings** show the finding's `authorMessage` where it has one, and its
+`message` otherwise; the package has no sentence of its own for a finding
+and no option for one. A finding is drawn beside the element its
+`elementKey` names, at any depth of a `group` or a `row`, and the element's
+`aria-describedby` names it. Every other finding, and one that names an
+element the client does not draw, is drawn above the screen's elements with
+`role="alert"`, and the screen's `section` names them (`Journey`).
+Where a default draws no markup for an element it is handed (an image or a
+link whose URL is not drawn, a heading with no text, a button whose outcome
+the screen does not offer), that element's findings are drawn in its place
+(`defaultComponents`).
+
+**`defaultComponents`** is exported from `@riddler/react`: the twelve
+defaults, keyed by type. Each is a function of its own element's
+`ElementProps`, so a host reads one back out, `defaultComponents.text`, and
+draws or wraps it with no cast and no `any` (`defaultComponents` in
+`src/react/components.ts`, and `test/host-types/wrap-default.ts`, which compiles
+only while that holds). `ComponentMap` keeps the shape it has on `main`, a
+component of `ElementProps` of `never` for every type, for one reason: React's
+`ComponentType` admits a class, whose `defaultProps` makes it invariant in its
+props, so a map typed per type would refuse a `memo` or a class component a
+host registers for one of riddler's types. The defaults' own type, not the
+map's, is what makes reading one back cast-free. The registry drops an entry
+that holds no component, so a type left `undefined` in a host's map takes the
+fallback rather than counting as drawn (`registry` in
+`src/hooks/use-journey.ts`).
+
+**A host's zone (Decision 15).** A host that overrides the device's zone
+passes two options beside each other, `timeZone` and `zoneOffset`:
+
+```ts
+interface UseJourneyOptions {
+  // ...the options in "TypeScript signatures"
+  timeZone?: string;
+  zoneOffset?: (wallTime: string, timeZone: string) => number;
+  baseUrl?: string;
+}
+```
+
+`zoneOffset` is handed a wall time, `YYYY-MM-DDTHH:MM` or
+`YYYY-MM-DDTHH:MM:SS`, and the zone's name, and answers that zone's offset
+at that wall time in whole minutes east of UTC (`-420` for
+`"America/Denver"` in December). For a wall time the zone skips or passes
+twice it answers the offset in force before the change, the reading Decision
+15 states. Where either option is absent, the device's own offset is read
+from `Date`. The package consults no locale data for it: the neutrality
+stage refuses `Intl` in every folder under `src`, the binding folders
+included, and stays as it is. So `timeZone` alone no longer changes the
+zone, which amends the sentence of Decision 15 "A host may pass
+`timeZone`, a zone name such as `"America/Denver"`, and the offset is then
+that zone's": the offset is then the one `zoneOffset` answers. To show a
+presented instant as a wall time, `zoneOffset` is asked at the instant's wall
+time in UTC and then at the wall time that offset gives (`wallFor` in
+`src/hooks/datetime.ts`); the wall time picked is sent with the offset at it,
+`Z` where that is zero (`instantFor`).
+
+**Image and link URLs.** An image's `src` is drawn when it opens on
+`https://` or `data:`, or is host-relative; a link's `href` when it opens on
+`https://` or is host-relative. Host-relative is a path opening on a single
+`/`; it is resolved against the origin of `baseUrl`, its scheme and host,
+and is not drawn where there is no `baseUrl`. Anything else is not drawn, and
+neither is a URL holding a space, a control character or a backslash, which a
+browser would drop or read as a `/` (`imageSource` and `linkTarget` in
+`src/hooks/urls.ts`).
+
+**What the `Journey` component draws in each state.** A screen is laid out as
+the component's comment in `src/react/journey.ts` says. The waiting answer
+the server gives for a screen the client does not draw is the notice alone,
+in the screen's `section`. A waiting answer that is polled, done, a refusal
+and a failure draw nothing; a host that shows one reads the status from
+`useJourney`. On a blocked screen every button is drawn disabled and names
+the notice, and Back stays enabled where `moves.back` is true.
