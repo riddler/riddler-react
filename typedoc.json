@@ -1,0 +1,8 @@
+{
+  "$schema": "https://typedoc.org/schema.json",
+  "entryPoints": ["src/react/index.ts", "src/native/index.ts", "src/core/index.ts"],
+  "tsconfig": "tsconfig.src.json",
+  "readme": "README.md",
+  "out": "docs/api",
+  "treatWarningsAsErrors": true
+}
