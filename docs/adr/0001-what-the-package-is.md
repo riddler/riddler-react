@@ -1,0 +1,649 @@
+# ADR-0001: @riddler/react draws what riddler presents, in React DOM and React Native over one headless core, and runs no engine on the device
+
+Status: proposed
+
+That this package is `@riddler/react`, one package whose root is React DOM,
+whose `./native` is React Native and whose `./core` is headless, in the
+repository riddler-react, was ruled by the operator, 2026-11-30. So were:
+that rendering is server-only, the client drawing what the server answers and
+posting submits, with no engine, condition evaluation or riddler core on the
+device; the `JourneyTransport` interface in the core with one built-in
+transport on plain `fetch` and no runtime dependency, an Apollo or urql host
+writing a small adapter; a `useJourney` hook and unstyled default components
+per element type for the DOM and for React Native, any of which a host may
+replace through the registry, with the fallback, Back and secret rules living
+in the core and the hooks so that a replacement cannot drop them; a host's own
+element types registered by hand, typed by TypeScript module augmentation,
+with the fallback for anything unregistered; hand-written guards for the
+envelope and each element's type, trusting the server for the rest; the draft,
+off unless the host turns it on, never carrying a drawn secret question's
+response, and turned off for a Journey that answers `DRAFT_NOT_SUPPORTED`;
+that Back stays available when `moves.back` is true and only a submit is
+blocked; and that the client sends a datetime as the instant with the
+device's own offset for that wall time, a host passing a `timeZone` to
+override it.
+
+That every request names the sets of element types the client draws, and
+that the hook, the `Journey` component and `JourneyTransport` keep their
+names, were decided by the conductor under a standing consent, 2026-11-30.
+The rest - the signatures below, the polling numbers, how a wall time the
+clocks skip or pass twice is read, and the worked examples - is this record's
+own, written 2026-12-11 at `proposed`. No code of this package is cited here,
+because none exists yet: the entry points on `main` hold nothing
+(`src/core/index.ts`, `src/react/index.ts` and `src/native/index.ts` at
+`aeab692`), and the code this record describes lands after it.
+
+Every cite of riddler is of the riddler-ex repository at the tag `v0.10.0`
+(`e3a656a`), of riddler_graphql at the tag `v0.2.0` (`4b327a4`), and of
+riddler_live_view at the tag `v0.3.0` (`b7c60c8`). Each sibling record is
+cited by its repository, its path and the heading of the entry, with that
+entry's own Status line as it reads at the tag.
+
+## Context
+
+riddler presents a step of a Journey as data: a screen, waiting or done
+(`Riddler.Journey.present/3`). The shape is published as a JSON Schema,
+`priv/schemas/presented-answer.schema.json`, beside `submit.schema.json` and
+`finding.schema.json` (riddler's `docs/adr/0005-journey-presented-as-data.md`,
+the Amendment headed "the presented answer, the submit and a finding as a
+published wire contract", accepted). That entry also states the contract a
+client is built to for an element whose type it does not know, and leaves how
+the client tells the visitor to the client; the schema says it in one
+sentence: "a client that does not know its type does not render that element
+and does not let the visitor submit that screen from it" (the schema's
+top-level `description`).
+
+riddler_graphql carries the same answer over GraphQL: one query, `journey`,
+and three mutations, `startJourney`, `submitJourney` and `goBack`, answering
+a union of `JourneyScreen`, `JourneyWaiting` and `JourneyDone`
+(riddler_graphql's `docs/adr/0001-what-the-package-is.md`, Decisions 3 and 6,
+accepted). A screen's `elements` cross as one JSON scalar, `RiddlerJSON`, in
+riddler's own spelling (its Decision 4), and the committed schema file,
+`priv/riddler_graphql.graphql`, is the client contract a client generates
+from at a released version's tag (its Decision 10). From `v0.2.0` each of the
+four root fields takes an optional `supports: [String!]`, the names of the
+sets of element types the client draws (the same record's Amendment headed
+"the sets a client supports, on every root field", proposed).
+
+riddler 0.10.0 adds two containers, `group` and `row`, so a presented
+screen's `elements` are a tree (riddler's ADR-0005, the Amendment headed "a
+presented screen's elements are a tree", proposed), and fits every answer to
+the sets a client names (the Amendment headed "named type sets, the sets a
+client supports, and the answer fitted to them", proposed).
+
+riddler_live_view draws the presented answer for a Phoenix LiveView page
+(riddler_live_view's `docs/adr/0001-what-the-package-is.md`, proposed at
+`v0.3.0`). A React or React Native host has no renderer. It brings its own
+design system, usually its own GraphQL client, and, on a device, a JavaScript
+engine where this package's rule against `eval`, `new Function` and a schema
+compiler (`CLAUDE.md` at `aeab692`, "The core is engine-neutral") leaves the
+usual JSON Schema validators out.
+
+## Decision
+
+### 1. One package, three entry points, no runtime dependency
+
+`@riddler/react` is riddler's renderer for React. It is one npm package with
+three entry points (`package.json`'s `exports` at `aeab692`):
+
+| Import path | What it holds |
+|---|---|
+| `@riddler/react` | the React DOM binding: the hook, the registry and one unstyled default component per element type |
+| `@riddler/react/native` | the React Native binding: the same hook and registry, with React Native default components |
+| `@riddler/react/core` | the headless core: the transport seam, the built-in transport, the Journey's state, the guards, the fallback, the secret and draft rules and polling, for a host with no React at all |
+
+Each binding re-exports the core's public names. The published package has
+no `dependencies`: `react` and `react-native` are optional peers, and nothing
+else is required at run time. No GraphQL client library is a dependency at
+any level. The core imports nothing from Node, the DOM, React or React
+Native (`CLAUDE.md` at `aeab692`, "What this project is").
+
+### 2. Server-only: what the server answers is what is drawn
+
+The client draws the answer the server hands it and sends back a start, a
+submit, a back or a draft. No statechart engine, no condition evaluation and
+no port of riddler's core runs on the device, and the package depends on
+neither `@riddler/statifier` nor `@riddler/predicator`. A presented element
+carries no condition (the presented answer's schema, the description of
+`definitions.element`), so there is nothing left on the device to evaluate.
+What a visitor may submit is read from `moves` and never derived from the
+elements (the same schema, the description of `definitions.moves`). Which
+screen comes next is the server's: the client never moves itself.
+
+### 3. The transport seam, and one built-in transport on fetch
+
+The core reaches the server through `JourneyTransport`, an interface of five
+operations: `start`, `read`, `submit`, `back`, and an optional `draft`. Each
+is handed the sets the client names (Decision 5) and settles with the core's
+envelope or rejects with a `JourneyError`. Nothing in the core knows GraphQL.
+
+The package ships one transport, `graphqlTransport`, for riddler_graphql's
+four root fields. It POSTs each operation as a JSON GraphQL request with a
+`fetch` the host passes, or the global one, and with headers the host passes
+as a value or as a function read for each request. It uses no GraphQL client
+library. Its documents name the four fields and no root type, because a
+host's roots carry the host's names. It always sends `responses`, and a
+draft, as a JSON object keyed by element key, `{}` when empty: `responses`
+is non-null in the schema file, and the scalar refuses a list at the top of
+an argument (riddler_graphql's ADR-0001, its Note of 2026-11-29, "Decision
+4, the scalar's input limit").
+
+A host on Apollo, urql or any other client writes its own small adapter: an
+object implementing `JourneyTransport` over its own client, so that the
+host's cache, links and authentication are used. A guide shows one.
+
+### 4. What is typed, from which vendored file at which tag
+
+The typed surface comes from two vendored sources and from nothing else:
+
+| Source | Vendored file | What it types |
+|---|---|---|
+| riddler-ex at `v0.10.0` | `priv/schemas/presented-answer.schema.json` | the element types, generated from the `if`/`then` arms of `definitions.element` |
+| riddler-ex at `v0.10.0` | `priv/schemas/submit.schema.json` and `priv/schemas/finding.schema.json` | read beside the first, as riddler publishes them together |
+| riddler_graphql at `v0.2.0` | `priv/riddler_graphql.graphql` | the operations' documents and the core's envelope, checked against it |
+
+The element types are generated by a script in this repository and
+committed, so a host's build runs no generator, and the gate fails when they
+drift from the vendored schema. At `v0.10.0` the schema enumerates twelve
+types: `heading`, `text`, `image`, `divider`, `link`, `text_question`,
+`choice_question`, `boolean_question`, `secret_question`, `button`, `group`
+and `row` (the description of `definitions.element`). They form one union
+discriminated on `type`, with a last member for an element of any other
+type. Element fields keep riddler's spelling (`answer_options`,
+`accessible_label`), because elements cross unchanged inside `RiddlerJSON`.
+
+The envelope - the answer, the payload, a finding, waiting and done - is
+the core's own, written by hand in GraphQL's spelling (`retryAfterMs`,
+`elementKey`, `authorMessage`) and checked field by field and null by null
+against the vendored schema file by a test. A gap between a vendored file
+and what a server answers is a defect reported to the owning repository,
+never a field this package invents.
+
+Each vendored file is recorded with its repository, tag, commit and SHA-256,
+and is refreshed only by a script that takes a tag. **A re-vendor is how a
+new element type arrives**: riddler adds the type in a release, this package
+vendors that release's tag, regenerates the union, adds a default component
+to each binding, and ships them in a release of its own. Until then the type
+is one the client does not draw, and Decision 7 applies to it.
+
+### 5. The sets the client names on every request
+
+Every request the client sends names, in riddler_graphql's `supports`
+argument, the sets of element types its registry draws:
+`riddler.screens/2`, the package's own, and then the name of each set the
+host registers its own types under (Decision 9). No request is sent without
+it.
+
+`riddler.screens/2` alone covers what `riddler.screens/1` covers: riddler's
+sets are `riddler.screens/1`, the eleven types riddler 0.9.0 presented, and
+`riddler.screens/2`, "those eleven and `group` and `row`", and the types a
+client supports are those of every set it names (`Riddler.Journey.present/3`,
+its documentation, "The sets a client supports"). So naming
+`riddler.screens/1` beside it would add no type, and no screen that a client
+naming `riddler.screens/1` is handed is refused to this one. riddler_live_view
+names both of riddler's sets (its ADR-0001, the Amendment headed "the
+Journey names the sets it draws on every present, and a host's kind reaches
+it through the host's set", proposed); this client names the second alone,
+with the same effect.
+
+A screen holding an element of a type no named set holds is answered as a
+`JourneyWaiting` whose `reason` is `unsupported_elements` and whose
+`retryAfterMs` is null (riddler_graphql's ADR-0001, the Amendment of
+2026-12-02, "The refusal crosses as the `JourneyWaiting` it is"). The client
+does not poll it, since asking again with the same sets answers the same
+(`Riddler.Journey.present/3`, the third of its three answers), and shows it
+with the notice of Decision 7. It carries no `moves`, so it offers no Back.
+
+A screen answer to a client that names a set carries a nullable `hash`
+(`JourneyScreen` in the schema file). The envelope carries it and the client
+decides nothing on it.
+
+### 6. `group` and `row`: the presented elements are a tree
+
+A `group` carries `elements` of its own, an optional `title` and an
+optional `style`; a `row` carries `elements`, and optional `align` and
+`justify` (the `group` and `row` arms of `definitions.element`). A child of
+a row may carry a `weight`; the schema declares `weight` on the base element
+definition, "carried only on a row's child and only where the document wrote
+one", and says a renderer may ignore it. The children of a screen, of a
+`group` and of a `row` are all `elements`, and each is drawn in the order
+the answer gives it.
+
+Every walk the client makes is a walk of the tree, to any depth: the
+fallback (Decision 7), the responses read for a submit, a button's outcome,
+a finding placed by its `elementKey`, and the secret questions a draft
+leaves out (Decisions 11 and 12). A question inside a group or a row is the
+screen's as much as one on the screen's own list.
+
+The DOM components are unstyled, and no stylesheet ships. Each draws plain
+semantic HTML with `data-riddler-*` attributes in riddler_live_view's
+spelling at `v0.3.0` (`data-riddler-element`, `data-riddler-key`,
+`data-riddler-style`, `data-riddler-align`, `data-riddler-justify` and
+`data-riddler-weight`; its ADR-0001, the Amendment headed "a group and a row
+are drawn where riddler presents them, with their elements inside",
+proposed), which a host's stylesheet selects on. React Native has no
+stylesheet to leave a row's layout to, so the React Native `row` lays its
+children out side by side itself, with `align`, `justify` and a child's
+`weight` as flex; nothing else there is styled.
+
+### 7. The fallback for a type the client does not draw, and Back
+
+An element whose `type` the registry does not draw, at any depth of a
+`group` or a `row`, is not drawn and not guessed at, and the screen it is on
+is blocked: the core refuses a submit of a blocked screen before the
+transport is called. The bindings draw a notice and every button disabled.
+The notice's default sentence is riddler_live_view's, "Part of this screen
+cannot be shown here, so it cannot be sent." (`@unknown_fallback` in
+`RiddlerLiveView.Components`), and a host may replace it.
+
+Back stays available on a blocked screen when `moves.back` is true; only a
+submit is blocked. Going back answers nothing the visitor has not seen, and
+a visitor on a screen the client cannot draw is otherwise stranded. When
+`moves.back` is false, Back is not offered, blocked or not.
+
+### 8. The component registry, and the rules a replacement cannot drop
+
+The registry maps an element type to the component that draws it. The
+package's defaults are merged with the host's `components`, and a host may
+replace any default, a type the package draws included, `group`, `row` and
+`button` among them. A React host brings its own design system, and the
+registry is where it plugs in.
+
+This departs from riddler_live_view, whose component map may not name a type
+the package draws: a map that does raises `ArgumentError` (its ADR-0001, the
+Note of 2026-11-27, "The component map may not name a kind the package
+draws", and the Amendment headed "a group and a row are drawn where riddler
+presents them, with their elements inside", "The component map may not name
+`group` or `row`").
+
+Three rules live in the core and the hooks, not in any component, so a
+replacement cannot drop them:
+
+| Rule | Where it holds |
+|---|---|
+| The fallback (Decision 7) | the core derives the types drawn from the registry's keys, marks the screen blocked, and refuses its submit before the transport, whatever a button component does |
+| Back (Decision 7) | the core's `back` is offered from `moves.back` and is never blocked by the fallback |
+| The secret rule (Decision 11) | the core's snapshot, its errors and its draft requests never carry a secret question's response, and the hook clears the typed value after a submit |
+
+A replacement is handed the element and the hook's handles, and nothing
+through which it could submit a blocked screen or put a secret into a
+draft. What a host's own component does with a value it is handed - logging
+it, say - is the host's.
+
+### 9. A host's own element types
+
+A host whose documents carry its own element types draws them by
+registering a component for each by hand, under the type's name, and by
+naming the set that holds them in `sets`, which the client sends in
+`supports` (Decision 5). It types them by TypeScript module augmentation:
+it adds each type's shape to the core's `HostElements` interface, and the
+element union then carries it. An element of any type not registered, a
+host's or a later riddler's, takes the fallback. The support is proven with
+a fixture of a host type.
+
+The server half is the host's and riddler's: a host passes riddler the set
+holding its kinds, and exports `Riddler.Journey.Host`'s optional
+`present/2`, so its answers are fitted with its own sets (riddler_graphql's
+ADR-0001, the Amendment of 2026-12-02, "A host module that does not export
+it has the answers fitted for it").
+
+### 10. Hand-written guards; the server trusted for the rest
+
+The core checks an answer with hand-written guards: the envelope (that the
+answer is one of the three, with the fields each requires, and that a
+payload carries a `journey`, an `answer` and a `findings` list) and each
+element's `type`, which must be a string, at any depth. It trusts the server
+for the rest: the fields of an element of a known type are not checked at
+run time. No JSON Schema validator, no schema compiler, no `eval` and no
+`new Function` ships. An answer that fails a guard puts the Journey in the
+`failed` state; it never throws into the host.
+
+### 11. The secret rule
+
+A presented `secret_question` carries `held` and never a `value` (its arm of
+`definitions.element`), and the client never fills its input from the
+server. What a visitor types into it is held by that question's hook outside
+the core's snapshot, and leaves the device only in the `responses` of a
+submit. It is never in a snapshot, a state, an error, a thrown value, a log
+line or a draft request, and the hook clears it after a submit, refused or
+taken. The package logs nothing.
+
+A draft is the place a secret could most easily leak, so it has a rule of
+its own: every secret question on the drawn screen, at any depth, is left
+out of a draft before the request is built. The client does not rely on
+riddler_graphql, which drops such a response on the server too
+(riddler_graphql's ADR-0001, Decision 7).
+
+### 12. The draft
+
+The draft re-presents the drawn screen against what the visitor has typed
+but not sent, so that an element whose condition reads a response on the
+same screen appears before a submit, as a LiveView page shows it
+(riddler_live_view's ADR-0001, the Amendment headed "the Journey re-presents
+a screen for the visitor's unsent typing, through a function the host
+supplies", proposed). It is a read of `journey` with its `draft` argument
+(riddler_graphql's ADR-0001, Decision 7):
+
+- It is off unless the host turns it on, with `drafts: true`.
+- It never carries a drawn secret question's response (Decision 11).
+- It steps nothing. Its answer replaces the drawn screen, and what the
+  visitor has typed is kept.
+- One draft is in flight at a time, and the latest wins.
+- A Journey that answers `DRAFT_NOT_SUPPORTED` has drafts turned off for
+  the rest of it, and the visitor is not shown that error.
+
+### 13. One refusal
+
+riddler_graphql answers one error, byte for byte, for a Journey that does not
+exist and for one the asker may not see (riddler_graphql's ADR-0001,
+Decision 8, "One refusal"; `@refusal` in `RiddlerGraphQL.Resolvers`). The
+client treats them as one: the Journey is `refused`, and no code path tells a
+missing Journey from a forbidden one, retries either, or words them
+differently. The access check runs on every ask, a poll included, so a
+refusal mid-Journey ends what the client may show.
+
+### 14. Waiting: polling on the retry hint
+
+There is no subscription; a waiting Journey is polled (riddler_graphql's
+ADR-0001, Decision 9). On a `JourneyWaiting`, the core asks `read` again
+after `retryAfterMs`, clamped to a floor of 1000 ms and a cap of 30000 ms,
+and after 3000 ms where the hint is null; the host may change each of the
+three. One poll is in flight at a time. Polling stops on a screen, on done,
+on a refusal and when nothing subscribes to the Journey any longer, and it
+pauses while the page is hidden or the app is in the background, asking once
+on return. A waiting answer whose `reason` is `unsupported_elements` is not
+polled (Decision 5).
+
+### 15. A datetime's zone
+
+riddler's `datetime` format is an instant: a date and a time joined by `T`,
+then `Z` or an offset, with no fraction of a second (riddler's
+`docs/adr/0002-element-document.md`, the Amendment headed "`image`, `divider`
+and `link`, the URL rule, the date and time formats, the hints and an
+accessible label", "The date and time formats", accepted). A visitor picks a
+wall time.
+
+The client sends the wall time picked with the offset the device's own zone
+has at that wall time, written `+HH:MM` or `-HH:MM`, or `Z` where the
+offset is zero. A host may pass `timeZone`, a zone name such as
+`"America/Denver"`, and the offset is then that zone's. A presented `min`,
+`max` and value are shown as the wall times they are in the same zone. A
+wall time the zone skips when its clocks go forward is read with the offset
+in force before the change, and one it passes twice when they go back with
+the offset in force first, as riddler_live_view reads them (its ADR-0001,
+the Amendment headed "a datetime question is drawn in the visitor's time
+zone, which the host supplies", accepted). Neither is refused. riddler
+validates the instant.
+
+This departs from riddler_live_view in one respect: with no zone given, that
+renderer draws a datetime question as plain text the visitor types whole
+(the same Amendment, "With no zone"), where this client uses the device's
+zone, which a device always has.
+
+## Consequences
+
+- A React host renders a Journey with one hook or one component, a
+  transport and, if it likes, its own components; a React Native host the
+  same from `@riddler/react/native`. A host with no React drives the core
+  alone.
+- A host on Apollo or urql keeps its client: the adapter is the host's few
+  lines, and the package carries no client's cache model.
+- The package draws only what the server answers. A Path that needs
+  something decided on the device is a different package, not an option of
+  this one.
+- A new riddler element type is drawn only after a re-vendor and a release
+  of this package; until then the fallback hides it, blocks the submit and
+  leaves Back available.
+- A host that replaces a default owns that component's look, its
+  accessibility and what it does with a value it is handed; it cannot drop
+  the fallback, Back or the secret rule.
+- Because the client always names `riddler.screens/2`, a server it talks to
+  must carry riddler_graphql 0.2.0 or later, which takes `supports`; a
+  GraphQL server whose schema does not define the argument refuses the
+  request.
+- The guards catch a malformed envelope and an element with no string
+  `type`, and nothing finer: an element of a known type with a malformed
+  field is drawn as the server sent it.
+
+## TypeScript signatures
+
+These are decisions about the public surface, stated as the package will
+declare them; no source file is written by this record. `RiddlerElement` is
+the union Decision 4 generates, and its members are not restated here.
+
+```ts
+// @riddler/react/core
+
+/** A host's own element types, added by module augmentation (Decision 9). */
+export interface HostElements {}
+
+/** An element of riddler's twelve types, of a host's own, or of any other type. */
+export type JourneyElement =
+  | RiddlerElement
+  | HostElements[keyof HostElements]
+  | { type: string; key?: string; [field: string]: unknown };
+
+export type Responses = Record<string, unknown>;
+
+export interface JourneyScopeInput {
+  kind: string;
+  id: string;
+}
+
+export interface JourneyFinding {
+  code: string;
+  message: string;
+  field: string | null;
+  elementKey: string | null;
+  position: { line: number; column: number } | null;
+  authorMessage: string | null;
+}
+
+export type JourneyAnswer =
+  | {
+      __typename: "JourneyScreen";
+      screen: { key: string; title: string | null };
+      elements: JourneyElement[];
+      moves: { outcomes: string[]; back: boolean };
+      progress: { step: number; of: number } | null;
+      hash: string | null;
+    }
+  | { __typename: "JourneyWaiting"; reason: string | null; retryAfterMs: number | null }
+  | { __typename: "JourneyDone"; result: unknown };
+
+export interface JourneyPayload {
+  journey: string;
+  answer: JourneyAnswer | null;
+  findings: JourneyFinding[];
+}
+
+/** The seam between the core and a server (Decision 3). */
+export interface JourneyTransport {
+  start(request: {
+    path: string;
+    scope: JourneyScopeInput;
+    supports: readonly string[];
+  }): Promise<JourneyPayload>;
+  read(request: { journey: string; supports: readonly string[] }): Promise<JourneyAnswer>;
+  submit(request: {
+    journey: string;
+    screen: string;
+    outcome: string;
+    responses: Responses;
+    supports: readonly string[];
+  }): Promise<JourneyPayload>;
+  back(request: {
+    journey: string;
+    screen: string;
+    supports: readonly string[];
+  }): Promise<JourneyPayload>;
+  draft?(request: {
+    journey: string;
+    draft: Responses;
+    supports: readonly string[];
+  }): Promise<JourneyAnswer>;
+}
+
+/**
+ * What a transport rejects with. `"refused"` is the one refusal
+ * (Decision 13) and `"draft_not_supported"` a Journey that takes no draft
+ * (Decision 12); the other kinds are the built-in transport's, recorded
+ * with its code.
+ */
+export declare class JourneyError extends Error {
+  readonly kind: "refused" | "draft_not_supported" | (string & {});
+}
+
+/** The one transport the package ships (Decision 3). */
+export declare function graphqlTransport(options: {
+  url: string;
+  fetch?: typeof globalThis.fetch;
+  headers?: Record<string, string> | (() => Record<string, string>);
+}): JourneyTransport;
+
+
+export type JourneyStatus =
+  | "idle"
+  | "loading"
+  | "screen"
+  | "waiting"
+  | "done"
+  | "refused"
+  | "failed";
+```
+
+```ts
+// @riddler/react, and @riddler/react/native with React Native components
+
+import type { ComponentType, ReactElement } from "react";
+
+export interface ElementProps<E extends JourneyElement = JourneyElement> {
+  element: E;
+  /** True on a blocked screen (Decision 7). */
+  blocked: boolean;
+  findings: JourneyFinding[];
+}
+
+/** An element type to the component that draws it (Decision 8). */
+export type ComponentMap = { [type: string]: ComponentType<ElementProps<any>> };
+
+export interface UseJourneyOptions {
+  transport: JourneyTransport;
+  /** The Journey to resume, or the Path and scope to start one under. */
+  journey?: string;
+  start?: { path: string; scope: JourneyScopeInput };
+  /** Merged over the package's defaults; any default may be replaced. */
+  components?: ComponentMap;
+  /** The host's own set names, sent after `riddler.screens/2`. */
+  sets?: readonly string[];
+  /** Off unless true (Decision 12). */
+  drafts?: boolean;
+  /** A zone name; the device's own zone where absent (Decision 15). */
+  timeZone?: string;
+}
+
+export interface JourneyHandle {
+  status: JourneyStatus;
+  answer: JourneyAnswer | null;
+  findings: JourneyFinding[];
+  /** True when the drawn screen holds an element the registry does not draw. */
+  blocked: boolean;
+  submit(outcome: string): void;
+  back(): void;
+  setResponse(key: string, value: unknown): void;
+}
+
+export declare function useJourney(options: UseJourneyOptions): JourneyHandle;
+
+export declare function Journey(props: UseJourneyOptions): ReactElement;
+```
+
+## Worked examples
+
+**Patron registration, a group, a row and a secret, in a React app.** The
+library's web app renders the Journey with the built-in transport:
+
+```tsx
+import { Journey, graphqlTransport } from "@riddler/react";
+
+const transport = graphqlTransport({ url: "/api/graphql" });
+
+<Journey transport={transport} start={{ path: "patron_registration", scope: { kind: "branch", id: "central" } }} />;
+```
+
+The client sends `startJourney(path: "patron_registration", scope: {kind:
+"branch", id: "central"}, supports: ["riddler.screens/2"])`. The first
+screen, `patron_name`, holds the group `name_card`, titled "Name on your
+card" with the style `card`, holding the row `name_row`, which holds
+`given_name` with weight 1 and `family_name` with weight 2; then the button
+`name_next`. The DOM binding draws a `fieldset` with
+`data-riddler-style="card"` opening on its title, inside it a `div` with
+`data-riddler-element="row"`, inside that the two questions with
+`data-riddler-weight="1"` and `data-riddler-weight="2"`. The patron fills
+both names and presses Continue; the submit carries both responses under
+their keys, as if the questions sat on the screen's own list.
+
+The next screen asks for a `library_pin`, a `secret_question` presented with
+`"held": false` and no value. The patron types it and presses Continue. The
+PIN leaves the device in that submit's `responses` and nowhere else, and the
+input is empty afterwards. Had the host turned `drafts` on, a draft sent
+while the patron typed would have carried no `library_pin`.
+
+The card is then printing: the answer is `JourneyWaiting` with `reason`
+`card_printing` and `retryAfterMs` 5000, and the client asks `journey` again
+after 5 seconds, until a screen or done.
+
+A patron who opens the link of another patron's Journey, and one who opens a
+link to a Journey that was never started, are both shown the same refused
+state.
+
+**The branch-library onboarding, a host type and a replaced default, in a
+React Native app.** The library's staff app draws the branch map, a type of
+its own in the set `library.onboarding/1`, and uses its own button:
+
+```tsx
+import { Journey } from "@riddler/react/native";
+import { BranchMap, StaffButton } from "./onboarding";
+
+declare module "@riddler/react/core" {
+  interface HostElements {
+    branch_map: { type: "branch_map"; key: string; label: string };
+  }
+}
+
+<Journey
+  transport={transport}
+  journey={journeyId}
+  sets={["library.onboarding/1"]}
+  components={{ branch_map: BranchMap, button: StaffButton }}
+/>;
+```
+
+Every request names `supports: ["riddler.screens/2", "library.onboarding/1"]`.
+The `StaffButton` replaces the package's `button`; on a blocked screen it is
+handed `blocked: true`, and a press of it still does not reach the
+transport. The orientation screen asks for a `datetime`, the first session's
+start. A staff member in Denver picks 09:30 on 14 December 2026, and the
+client sends `2026-12-14T09:30-07:00`. A host that passes
+`timeZone="America/New_York"` for a branch in that zone has the same pick
+sent as `2026-12-14T09:30-05:00`.
+
+A build of the app that names `library.onboarding/1` but registers no
+component for `branch_map` is handed the screen with the map; the client draws
+the rest, shows "Part of this screen cannot be shown here, so it cannot be
+sent.", draws Continue disabled and keeps Back, since `moves.back` is true.
+A build that names no `library.onboarding/1` is answered the
+`unsupported_elements` waiting answer, shows the same notice, and does not
+poll.
+
+## What this does not decide
+
+- The built-in transport's mapping of every error code and of a network
+  failure to a `JourneyError` kind beyond the two named above.
+- The names of the options that change the polling numbers, the notice's
+  sentence and an element's class.
+- What a visitor is shown for a refusal, a failure or progress beyond the
+  notice of Decision 7.
+- A device or simulator run, and the earliest React and React Native
+  versions the package supports.
+- A subscription, an anonymous visitor, and an engine on the device.
