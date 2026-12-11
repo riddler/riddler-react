@@ -28,3 +28,8 @@ export type {
 
 export type { JourneyStatus } from "./journey.js";
 export { JourneyError, type JourneyTransport, type Responses } from "./transport.js";
+
+// The one transport the package ships (`graphql-transport.ts`): riddler_graphql
+// over plain `fetch`, with no GraphQL client library.
+
+export { graphqlTransport } from "./graphql-transport.js";
