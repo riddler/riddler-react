@@ -265,10 +265,18 @@ replacement cannot drop them:
 | Back (Decision 7) | the core's `back` is offered from `moves.back` and is never blocked by the fallback |
 | The secret rule (Decision 11) | the core's snapshot, its errors and its draft requests never carry a secret question's response, and the hook clears the typed value after a submit |
 
-A replacement is handed the element and the hook's handles, and nothing
+A replacement is handed the element and its handles (`ElementProps`
+under "TypeScript signatures"): for a question, its `value` and a
+`setValue` that records what the visitor enters; for a button, a `press`
+that submits its outcome; for a `group` or a `row`, its `children`, the
+elements inside it already drawn through the registry. It is handed nothing
 through which it could submit a blocked screen or put a secret into a
-draft. What a host's own component does with a value it is handed - logging
-it, say - is the host's.
+draft: `press` goes through the core's submit, which refuses a blocked
+screen before the transport, and `setValue` on a secret question reaches
+only that question's own hook (Decision 11). Back is not an element: the
+`Journey` component draws it from `moves.back`, and a host that lays out a
+screen of its own calls the hook's `back`. What a host's own component does
+with a value it is handed - logging it, say - is the host's.
 
 ### 9. A host's own element types
 
@@ -306,7 +314,10 @@ server. What a visitor types into it is held by that question's hook outside
 the core's snapshot, and leaves the device only in the `responses` of a
 submit. It is never in a snapshot, a state, an error, a thrown value, a log
 line or a draft request, and the hook clears it after a submit, refused or
-taken. The package logs nothing.
+taken. The package logs nothing. `setResponse`, and an element's
+`setValue`, which is `setResponse` for that element's key, hands a secret
+question's value to that question's hook and never stores it in the core's
+snapshot; every other question's value goes to the core's responses.
 
 A draft is the place a secret could most easily leak, so it has a rule of
 its own: every secret question on the drawn screen, at any depth, is left
@@ -515,13 +526,29 @@ export type JourneyStatus =
 ```ts
 // @riddler/react, and @riddler/react/native with React Native components
 
-import type { ComponentType, ReactElement } from "react";
+import type { ComponentType, ReactElement, ReactNode } from "react";
 
 export interface ElementProps<E extends JourneyElement = JourneyElement> {
   element: E;
   /** True on a blocked screen (Decision 7). */
   blocked: boolean;
+  /** The findings whose `elementKey` is this element's key. */
   findings: JourneyFinding[];
+  /**
+   * A question's value: the response held for its key, or, for a
+   * `secret_question`, what the visitor has typed, held by that question's
+   * hook alone (Decision 11). Undefined for an element that is not a question.
+   */
+  value: unknown;
+  /** `setResponse` for this element's key; a no-op for an element that is not a question. */
+  setValue(value: unknown): void;
+  /**
+   * For a `button`, `submit` with its outcome, through the core, which
+   * refuses a blocked screen before the transport; a no-op otherwise.
+   */
+  press(): void;
+  /** For a `group` or a `row`, its elements drawn through the registry; null otherwise. */
+  children: ReactNode;
 }
 
 /** An element type to the component that draws it (Decision 8). */
@@ -620,9 +647,11 @@ declare module "@riddler/react/core" {
 ```
 
 Every request names `supports: ["riddler.screens/2", "library.onboarding/1"]`.
-The `StaffButton` replaces the package's `button`; on a blocked screen it is
-handed `blocked: true`, and a press of it still does not reach the
-transport. The orientation screen asks for a `datetime`, the first session's
+The `StaffButton` replaces the package's `button`: it draws the element's
+`label` in the library's own style and calls `press` when tapped. On a
+blocked screen it is handed `blocked: true` and draws itself disabled, and
+were it to call `press` anyway, the core's submit would refuse the screen
+before the transport. The orientation screen asks for a `datetime`, the first session's
 start. A staff member in Denver picks 09:30 on 14 December 2026, and the
 client sends `2026-12-14T09:30-07:00`. A host that passes
 `timeZone="America/New_York"` for a branch in that zone has the same pick
