@@ -71,6 +71,22 @@ const flush = () => new Promise<void>((resolve) => queueMicrotask(() => resolve(
 
 const scope: JourneyScopeInput = { kind: "branch", id: "central" };
 
+/** The types a registry holding every riddler type draws. */
+const draws: readonly string[] = [
+  "heading",
+  "text",
+  "image",
+  "divider",
+  "link",
+  "text_question",
+  "choice_question",
+  "boolean_question",
+  "secret_question",
+  "button",
+  "group",
+  "row",
+];
+
 const nameScreen: JourneyScreenAnswer = {
   __typename: "JourneyScreen",
   screen: { key: "patron_name", title: "Your name" },
@@ -132,6 +148,7 @@ async function onNameScreen(sets?: readonly string[]) {
   const fake = fakeTransport();
   const machine = createJourneyMachine({
     transport: fake.transport,
+    draws,
     ...(sets ? { sets } : {}),
   });
   void machine.start({ path: "patron_registration", scope });
@@ -211,7 +228,7 @@ describe("the sets a request names", () => {
 describe("the statuses", () => {
   it("starts idle, loads, and shows a screen, waiting and done", async () => {
     const fake = fakeTransport();
-    const machine = createJourneyMachine({ transport: fake.transport });
+    const machine = createJourneyMachine({ transport: fake.transport, draws });
     expect(machine.getSnapshot().status).toBe("idle");
 
     void machine.start({ path: "patron_registration", scope });
@@ -255,7 +272,7 @@ describe("the statuses", () => {
 
   it("resumes a Journey by its id", async () => {
     const fake = fakeTransport();
-    const machine = createJourneyMachine({ transport: fake.transport });
+    const machine = createJourneyMachine({ transport: fake.transport, draws });
     void machine.resume("journey-7");
     expect(machine.getSnapshot()).toMatchObject({ status: "loading", journey: "journey-7" });
     await fake.answer(pinScreen);
@@ -281,7 +298,7 @@ describe("the statuses", () => {
 
   it("fails on any other JourneyError", async () => {
     const fake = fakeTransport();
-    const machine = createJourneyMachine({ transport: fake.transport });
+    const machine = createJourneyMachine({ transport: fake.transport, draws });
     void machine.start({ path: "patron_registration", scope });
     const error = new JourneyError("invalid_scope", "invalid scope");
     await fake.fail(error);
@@ -290,7 +307,7 @@ describe("the statuses", () => {
 
   it("fails on a rejection that is not a JourneyError, and copies nothing from it", async () => {
     const fake = fakeTransport();
-    const machine = createJourneyMachine({ transport: fake.transport });
+    const machine = createJourneyMachine({ transport: fake.transport, draws });
     void machine.start({ path: "patron_registration", scope });
     await fake.fail(new Error("request body: Ada"));
     const { status, error } = machine.getSnapshot();
@@ -307,7 +324,7 @@ describe("the statuses", () => {
         throw new JourneyError("transport", "offline");
       },
     } as unknown as JourneyTransport;
-    const machine = createJourneyMachine({ transport });
+    const machine = createJourneyMachine({ transport, draws });
     await machine.start({ path: "patron_registration", scope });
     expect(machine.getSnapshot()).toMatchObject({ status: "failed" });
     expect(machine.getSnapshot().error?.message).toBe("offline");
@@ -316,7 +333,7 @@ describe("the statuses", () => {
   it("fails, and never throws, on an answer or a payload it cannot read", async () => {
     for (const bad of [null, "screen", { __typename: "JourneyElsewhere" }]) {
       const fake = fakeTransport();
-      const machine = createJourneyMachine({ transport: fake.transport });
+      const machine = createJourneyMachine({ transport: fake.transport, draws });
       void machine.resume("journey-1");
       await fake.answer(bad);
       expect(machine.getSnapshot()).toMatchObject({ status: "failed", answer: null });
@@ -324,7 +341,7 @@ describe("the statuses", () => {
     }
     for (const bad of [null, { journey: "journey-1" }, { findings: [] }, payload(null)]) {
       const fake = fakeTransport();
-      const machine = createJourneyMachine({ transport: fake.transport });
+      const machine = createJourneyMachine({ transport: fake.transport, draws });
       void machine.start({ path: "patron_registration", scope });
       await fake.answer(bad);
       expect(machine.getSnapshot()).toMatchObject({ status: "failed", answer: null });
@@ -333,7 +350,7 @@ describe("the statuses", () => {
 
   it("fails on findings with no screen to keep them on", async () => {
     const fake = fakeTransport();
-    const machine = createJourneyMachine({ transport: fake.transport });
+    const machine = createJourneyMachine({ transport: fake.transport, draws });
     void machine.start({ path: "patron_registration", scope });
     const why = finding(null, "path_closed");
     await fake.answer(payload(null, [why]));
@@ -423,7 +440,7 @@ describe("a submit or a back that fails in transit", () => {
   it("still fails a start, a resume and a read that fail in transit", async () => {
     const offline = () => new JourneyError("transport", "offline");
     const started = fakeTransport();
-    const a = createJourneyMachine({ transport: started.transport });
+    const a = createJourneyMachine({ transport: started.transport, draws });
     void a.start({ path: "patron_registration", scope });
     await started.fail(offline());
     expect(a.getSnapshot()).toMatchObject({ status: "failed", answer: null });
@@ -514,7 +531,7 @@ describe("one move at a time", () => {
 
   it("ignores a submit and a back with no screen drawn", async () => {
     const fake = fakeTransport();
-    const machine = createJourneyMachine({ transport: fake.transport });
+    const machine = createJourneyMachine({ transport: fake.transport, draws });
     await machine.submit("next", {});
     await machine.back();
     await machine.read();
@@ -535,7 +552,7 @@ describe("one move at a time", () => {
 
   it("lets a later start win over a call still in flight", async () => {
     const fake = fakeTransport();
-    const machine = createJourneyMachine({ transport: fake.transport });
+    const machine = createJourneyMachine({ transport: fake.transport, draws });
     void machine.resume("journey-old");
     const stale = fake.calls[0];
     void machine.start({ path: "patron_registration", scope });
@@ -567,7 +584,7 @@ describe("what the host is never handed", () => {
 
   it("does not throw on a submit or a back of a screen with no key", async () => {
     const fake = fakeTransport();
-    const machine = createJourneyMachine({ transport: fake.transport });
+    const machine = createJourneyMachine({ transport: fake.transport, draws });
     void machine.resume("journey-1");
     await fake.answer({ ...nameScreen, screen: null });
     await expect(machine.submit("next", {})).resolves.toBeUndefined();
@@ -577,7 +594,7 @@ describe("what the host is never handed", () => {
 
   it("is not stopped by a listener that throws", async () => {
     const fake = fakeTransport();
-    const machine = createJourneyMachine({ transport: fake.transport });
+    const machine = createJourneyMachine({ transport: fake.transport, draws });
     machine.subscribe(() => {
       throw new Error("the host's listener");
     });
@@ -597,30 +614,251 @@ describe("what the host is never handed", () => {
   });
 });
 
-describe("the fallback seam", () => {
-  it("refuses a submit of a blocked screen before the transport, and keeps back", async () => {
-    const fake = fakeTransport();
-    const seen: string[] = [];
-    const machine = createJourneyMachine({
-      transport: fake.transport,
-      blocked: (screen) => {
-        seen.push(screen.screen.key);
-        return true;
-      },
-    });
-    void machine.start({ path: "patron_registration", scope });
-    await fake.answer(payload(nameScreen));
-    await machine.submit("next", {});
-    expect(seen).toEqual(["patron_name"]);
+/** The recorded fixture's screen holding one element of a type riddler does not present. */
+const unknownScreen: JourneyScreenAnswer = JSON.parse(
+  readFileSync(
+    fileURLToPath(new URL("fixtures/journeys/unknown-element.json", import.meta.url)),
+    "utf8",
+  ),
+).data.journey;
+
+/** A screen holding an element the client cannot draw deep inside a group's row. */
+const deepUnknownScreen: JourneyScreenAnswer = {
+  ...nameScreen,
+  elements: [
+    {
+      type: "group",
+      key: "name_card",
+      elements: [
+        {
+          type: "row",
+          key: "name_row",
+          elements: [
+            { type: "text_question", key: "given_name", label: "Given name" },
+            { type: "card_preview", key: "card_preview" },
+          ],
+        },
+      ],
+    },
+    { type: "button", key: "name_next", label: "Continue", outcome: "next" },
+  ] as unknown as JourneyScreenAnswer["elements"],
+};
+
+/** A machine resumed onto `screen`. */
+async function resumedOn(screen: JourneyScreenAnswer, drawn: readonly string[] = draws) {
+  const fake = fakeTransport();
+  const machine = createJourneyMachine({ transport: fake.transport, draws: drawn });
+  void machine.resume("journey-1");
+  await fake.answer(screen);
+  return { fake, machine };
+}
+
+describe("the fallback", () => {
+  // Sabotage: drop `snapshot.blocked` from the refusal in `submit`
+  // (src/core/journey.ts) and this test turns red: the submit reaches the
+  // transport.
+  it("does not submit a screen with one unknown type", async () => {
+    const { fake, machine } = await resumedOn(unknownScreen);
+    const snapshot = machine.getSnapshot();
+    expect(snapshot).toMatchObject({ status: "screen", blocked: true, answer: unknownScreen });
+    const branchMap = unknownScreen.elements.find((element) => element.type === "branch_map");
+    expect([...snapshot.undrawn]).toEqual([branchMap]);
+    const refused = machine.submit("branch_named", { branch_name: "Riverside" });
+    expect(fake.calls.map((call) => call.operation)).toEqual(["read"]);
+    expect(machine.getSnapshot()).toBe(snapshot);
+    await expect(refused).resolves.toBeUndefined();
+  });
+
+  it("draws a type the host's registry holds, and submits its screen", async () => {
+    const { fake, machine } = await resumedOn(unknownScreen, [...draws, "branch_map"]);
+    expect(machine.getSnapshot()).toMatchObject({ blocked: false });
+    expect(machine.getSnapshot().undrawn.size).toBe(0);
+    void machine.submit("branch_named", {});
+    expect(fake.calls.map((call) => call.operation)).toEqual(["read", "submit"]);
+  });
+
+  it("marks an element it cannot draw inside a row inside a group, and blocks the screen", async () => {
+    const { fake, machine } = await resumedOn(deepUnknownScreen);
+    const snapshot = machine.getSnapshot();
+    expect(snapshot.blocked).toBe(true);
+    expect([...snapshot.undrawn].map((element) => element.key)).toEqual(["card_preview"]);
+    void machine.submit("next", {});
+    expect(fake.calls.map((call) => call.operation)).toEqual(["read"]);
+  });
+
+  it("blocks a screen whose group or row the registry does not draw", async () => {
+    for (const missing of ["group", "row"]) {
+      const { fake, machine } = await resumedOn(
+        nameScreen,
+        draws.filter((type) => type !== missing),
+      );
+      const undrawn = [...machine.getSnapshot().undrawn].map((element) => element.type);
+      expect(undrawn).toEqual([missing]);
+      void machine.submit("next", {});
+      expect(fake.calls.map((call) => call.operation)).toEqual(["read"]);
+    }
+  });
+
+  it("blocks nothing on a screen of types the registry draws", async () => {
+    const { machine } = await onNameScreen();
+    expect(machine.getSnapshot()).toMatchObject({ blocked: false });
+    expect(machine.getSnapshot().undrawn.size).toBe(0);
+  });
+
+  it("keeps Back on a blocked screen where moves.back is true", async () => {
+    const { fake, machine } = await resumedOn(deepUnknownScreen);
+    expect(deepUnknownScreen.moves.back).toBe(true);
     void machine.back();
-    expect(fake.calls.map((call) => call.operation)).toEqual(["start", "back"]);
+    expect(fake.calls.map((call) => call.operation)).toEqual(["read", "back"]);
+    await fake.answer(payload(pinScreen));
+    expect(machine.getSnapshot()).toMatchObject({ status: "screen", answer: pinScreen });
+    expect(machine.getSnapshot().blocked).toBe(false);
+  });
+
+  it("offers no Back on a blocked screen where moves.back is false", async () => {
+    const { fake, machine } = await resumedOn(unknownScreen);
+    expect(unknownScreen.moves.back).toBe(false);
+    await machine.back();
+    expect(fake.calls.map((call) => call.operation)).toEqual(["read"]);
+  });
+
+  it("keeps a blocked screen blocked after a back that fails in transit", async () => {
+    const { fake, machine } = await resumedOn(deepUnknownScreen);
+    void machine.back();
+    await fake.fail(new JourneyError("transport", "offline"));
+    const kept = machine.getSnapshot();
+    expect(kept).toMatchObject({ status: "screen", answer: deepUnknownScreen, blocked: true });
+    expect(kept.error?.kind).toBe("transport");
+    expect(kept.undrawn.size).toBe(1);
+    void machine.submit("next", {});
+    expect(fake.calls.map((call) => call.operation)).toEqual(["read", "back"]);
+  });
+
+  it("keeps a blocked screen blocked when a back is answered with findings", async () => {
+    const { fake, machine } = await resumedOn(deepUnknownScreen);
+    void machine.back();
+    await fake.answer(payload(null, [finding(null, "back_closed")]));
+    expect(machine.getSnapshot()).toMatchObject({ status: "screen", blocked: true });
+    void machine.submit("next", {});
+    expect(fake.calls.map((call) => call.operation)).toEqual(["read", "back"]);
+  });
+
+  it("clears the block when the next answer is drawn, and on a failure", async () => {
+    const { fake, machine } = await resumedOn(deepUnknownScreen);
+    void machine.read();
+    await fake.answer(waiting);
+    expect(machine.getSnapshot()).toMatchObject({ status: "waiting", blocked: false });
+    expect(machine.getSnapshot().undrawn.size).toBe(0);
+    void machine.read();
+    await fake.answer(deepUnknownScreen);
+    expect(machine.getSnapshot().blocked).toBe(true);
+    void machine.read();
+    await fake.fail(new JourneyError("refused", "refused"));
+    expect(machine.getSnapshot()).toMatchObject({ status: "refused", blocked: false });
+  });
+});
+
+describe("the guards", () => {
+  const element = (shape: unknown) => [
+    {
+      type: "group",
+      key: "name_card",
+      elements: [{ type: "row", key: "name_row", elements: [shape] }],
+    },
+  ];
+  const malformedScreens: unknown[] = [
+    null,
+    "JourneyScreen",
+    42,
+    { screen: nameScreen.screen, elements: [], moves: nameScreen.moves },
+    { ...nameScreen, elements: null },
+    { ...nameScreen, elements: "heading" },
+    { ...nameScreen, elements: [null] },
+    { ...nameScreen, elements: [{ key: "given_name" }] },
+    { ...nameScreen, elements: [{ type: 7, key: "given_name" }] },
+    { ...nameScreen, elements: [{ type: "group", key: "name_card", elements: "x" }] },
+    { ...nameScreen, elements: element(null) },
+    { ...nameScreen, elements: element("given_name") },
+    { ...nameScreen, elements: element({ key: "given_name" }) },
+    { ...nameScreen, elements: element({ type: 7 }) },
+    { ...nameScreen, elements: element({ type: "row", key: "inner" }) },
+    { ...nameScreen, moves: null },
+  ];
+
+  it("fail a read of a malformed answer, at every depth, and never throw", async () => {
+    for (const bad of malformedScreens) {
+      const fake = fakeTransport();
+      const machine = createJourneyMachine({ transport: fake.transport, draws });
+      const read = machine.resume("journey-1");
+      await fake.answer(bad);
+      await expect(read).resolves.toBeUndefined();
+      const snapshot = machine.getSnapshot();
+      expect(snapshot).toMatchObject({ status: "failed", answer: null, blocked: false });
+      expect(snapshot.error).toBeInstanceOf(JourneyError);
+      expect(snapshot.error?.kind).toBe("transport");
+    }
+  });
+
+  it("fail a start and a submit answered with a malformed payload, and never throw", async () => {
+    const malformedPayloads: unknown[] = [
+      ...malformedScreens.filter((bad) => bad !== null).map((bad) => payload(bad as JourneyAnswer)),
+      { journey: "journey-1", answer: nameScreen, findings: "none" },
+      { journey: "journey-1", answer: nameScreen, findings: [{ code: 7 }] },
+      { journey: "journey-1", findings: [] },
+    ];
+    for (const bad of malformedPayloads) {
+      const fake = fakeTransport();
+      const machine = createJourneyMachine({ transport: fake.transport, draws });
+      const started = machine.start({ path: "patron_registration", scope });
+      await fake.answer(bad);
+      await expect(started).resolves.toBeUndefined();
+      expect(machine.getSnapshot()).toMatchObject({ status: "failed", answer: null });
+
+      const { fake: onScreen, machine: submitting } = await onNameScreen();
+      const submitted = submitting.submit("next", { given_name: "Ada" });
+      await onScreen.answer(bad);
+      await expect(submitted).resolves.toBeUndefined();
+      expect(submitting.getSnapshot()).toMatchObject({ status: "failed", answer: null });
+    }
+  });
+
+  it("fail with a fixed message that carries nothing from the answer or the responses", async () => {
+    const { fake, machine } = await onNameScreen();
+    void machine.submit("next", { given_name: "Ada" });
+    await fake.answer(
+      payload({ ...nameScreen, elements: element({ type: 7, label: "Ada" }) } as never),
+    );
+    const { error } = machine.getSnapshot();
+    expect(error?.message).toBe("the payload is not a journey, an answer and a findings list");
+    expect(JSON.stringify(machine.getSnapshot())).not.toContain("Ada");
+
+    const read = fakeTransport();
+    const reader = createJourneyMachine({ transport: read.transport, draws });
+    void reader.resume("journey-1");
+    await read.answer({ ...nameScreen, elements: element({ type: 7, label: "Ada" }) });
+    expect(reader.getSnapshot().error?.message).toBe(
+      "the screen answer holds an element with no string type",
+    );
+    void reader.resume("journey-1");
+    await read.answer({ ...nameScreen, moves: null });
+    expect(reader.getSnapshot().error?.message).toBe(
+      "the screen answer lacks a field a screen requires",
+    );
+    void reader.resume("journey-1");
+    await read.answer({ __typename: "JourneyWaiting", reason: 7, retryAfterMs: null });
+    expect(reader.getSnapshot().error?.message).toBe(
+      "the waiting answer carries a field of the wrong type",
+    );
+    void reader.resume("journey-1");
+    await read.answer("Ada");
+    expect(reader.getSnapshot().error?.message).toBe("the answer is not a screen, waiting or done");
   });
 });
 
 describe("subscribe and getSnapshot", () => {
   it("answer the same snapshot until the state changes, and a new one after", async () => {
     const fake = fakeTransport();
-    const machine = createJourneyMachine({ transport: fake.transport });
+    const machine = createJourneyMachine({ transport: fake.transport, draws });
     const before = machine.getSnapshot();
     expect(machine.getSnapshot()).toBe(before);
     const seen = record(machine);
@@ -634,7 +872,7 @@ describe("subscribe and getSnapshot", () => {
 
   it("stop calling a listener once it unsubscribes", async () => {
     const fake = fakeTransport();
-    const machine = createJourneyMachine({ transport: fake.transport });
+    const machine = createJourneyMachine({ transport: fake.transport, draws });
     let calls = 0;
     const stop = machine.subscribe(() => {
       calls += 1;
