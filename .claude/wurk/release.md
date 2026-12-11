@@ -195,8 +195,8 @@ This step touches no file and so is absent from the table below.
 ### The publish line, the release workflow's
 
 An agent or a session never runs `npm publish`, never logs in to npm and never
-reads or sets a token: the release workflow (`.github/workflows/release.yml`,
-which arrives with the CI and release bead and is not in the tree yet) publishes on the tag push `CLAUDE.md`'s
+reads or sets a token: the release workflow (`.github/workflows/release.yml`)
+publishes on the tag push `CLAUDE.md`'s
 release-prep row already allows, and a failed workflow is re-run from its
 Actions page, never worked round by a local publish.
 
