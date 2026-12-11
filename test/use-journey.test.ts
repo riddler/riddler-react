@@ -275,6 +275,71 @@ describe("useJourney", () => {
     expect((latest as JourneyHandle | null)?.status).toBe("screen");
   });
 
+  /** A probe whose sets the test changes by rendering it again. */
+  async function withSets(fake: ReturnType<typeof fakeTransport>) {
+    let latest: JourneyHandle | null = null;
+    function Probe(props: { sets: readonly string[] }): ReactNode {
+      latest = useTestJourney({ transport: fake.transport, start, sets: props.sets });
+      return null;
+    }
+    await render(createElement(Probe, { sets: [] }));
+    const mounted = roots[roots.length - 1] as Root;
+    return {
+      current: () => latest as JourneyHandle | null,
+      async rerender(sets: readonly string[]): Promise<void> {
+        await act(async () => {
+          mounted.render(createElement(Probe, { sets }));
+          await settled();
+        });
+      },
+    };
+  }
+
+  // Sabotage: starting on the rebuilt machine without waiting for the last
+  // machine's start turns this red: a second Journey is started.
+  it("starts no second Journey when the machine is rebuilt before the start answers", async () => {
+    const fake = fakeTransport();
+    const probe = await withSets(fake);
+    await probe.rerender(["library.kinds/1"]);
+    expect(fake.of("start")).toHaveLength(1);
+    expect(fake.of("read")).toHaveLength(0);
+    await fake.answer(registrationStart);
+    expect(fake.of("start")).toHaveLength(1);
+    expect(fake.of("read")).toHaveLength(1);
+    expect(fake.of("read")[0]?.request).toEqual({
+      journey: registrationStart.journey,
+      supports: ["riddler.screens/2", "library.kinds/1"],
+    });
+    await fake.answer(registrationStart.answer);
+    expect(probe.current()?.status).toBe("screen");
+    expect(probe.current()?.answer).toEqual(registrationStart.answer);
+  });
+
+  // Sabotage: resuming on the rebuilt machine whether or not its effect is
+  // still live turns this red.
+  it("resumes nothing once unmounted while the last start was still in flight", async () => {
+    const fake = fakeTransport();
+    const probe = await withSets(fake);
+    await probe.rerender(["library.kinds/1"]);
+    const mounted = roots.pop() as Root;
+    await act(async () => mounted.unmount());
+    await fake.answer(registrationStart);
+    expect(fake.of("read")).toHaveLength(0);
+    expect(fake.of("start")).toHaveLength(1);
+  });
+
+  it("starts again when the machine is rebuilt after a start that failed", async () => {
+    const fake = fakeTransport();
+    const probe = await withSets(fake);
+    await fake.answer({ not: "a payload" });
+    expect(probe.current()?.status).toBe("failed");
+    await probe.rerender(["library.kinds/1"]);
+    expect(fake.of("start")).toHaveLength(2);
+    expect(fake.of("start")[1]?.request.supports).toEqual(["riddler.screens/2", "library.kinds/1"]);
+    await fake.answer(registrationStart);
+    expect(probe.current()?.status).toBe("screen");
+  });
+
   // Sabotage: building the machine on the host's transport itself, in place
   // of the one that follows it, turns this red: every render starts again.
   it("builds no new machine for a transport passed inline, and calls the latest one", async () => {
