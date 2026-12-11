@@ -4,7 +4,7 @@
 #
 # The two keys below pin the toolchain, and this file is what provisions it
 # for every gate run made through the manifest's commands. The gate commands
-# in .claude/wurk.json run through `mise exec --`. CI, once the repo has it,
+# in .claude/wurk.json run through `mise exec --`. CI (`.github/workflows/ci.yml`)
 # installs mise, provisions from this same file and runs `gate.full` as written
 # there, so a local gate run that way and the CI gate run on the one node and
 # pnpm named here rather than on whatever a PATH happens to hold. A bare `pnpm run gate`
