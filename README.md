@@ -27,6 +27,11 @@ pnpm add @riddler/react@^0.1.0
 The package has no runtime dependency: `react` and `react-native` are optional
 peers, so a host takes on only the one it renders with.
 
+The peer ranges are `react` 18.2 or 19 and `react-native` 0.79 or later. The
+React Native floor is 0.79 because Metro, React Native's bundler, reads a
+package's `exports` by default from that version, and `@riddler/react/native`
+is reached through them.
+
 ## Engines
 
 The headless core assumes no host environment: nothing in it imports a
