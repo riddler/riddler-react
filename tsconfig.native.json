@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2020", "ES2022.Object", "ES2022.Array", "DOM"],
+    "types": ["node"]
+  },
+  "include": ["src/**/*.ts", "test/native-*.ts"],
+  "exclude": []
+}

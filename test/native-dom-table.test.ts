@@ -1,0 +1,266 @@
+// @vitest-environment jsdom
+
+// One table of the recorded Journey fixtures, drawn through the React DOM
+// binding's `Journey` and the React Native binding's alike (`react-native`
+// aliased to react-native-web), asserting the same observable facts of
+// each: what is drawn, the roles, which controls are disabled, the notice of
+// a blocked screen, Back, progress and where findings go.
+//
+// The two bindings do not yet draw the same types: the React Native binding
+// draws no question type yet. A row whose screen holds a question is marked
+// as such, and for it the React Native side is expected to take the fallback
+// - the question not drawn, the notice shown, every button disabled, Back
+// kept - while the facts of the display elements stay the same on both.
+
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
+import { createElement, type ReactElement } from "react";
+import { afterEach, describe, expect, it } from "vitest";
+import type { JourneyElement } from "../src/core/elements.generated.js";
+import type { JourneyAnswer, JourneyFinding, JourneyPayload } from "../src/core/envelope.js";
+import type { JourneyTransport } from "../src/core/transport.js";
+import { linkTarget } from "../src/hooks/urls.js";
+import * as native from "../src/native/index.js";
+import * as dom from "../src/react/index.js";
+import { answerOf, fixturesDir, type Screen, settled, transportFor } from "./native-helpers.js";
+
+afterEach(() => {
+  cleanup();
+});
+
+const notice = "Part of this screen cannot be shown here, so it cannot be sent.";
+const questionTypes = new Set([
+  "text_question",
+  "choice_question",
+  "boolean_question",
+  "secret_question",
+]);
+
+interface Binding {
+  readonly name: string;
+  readonly Journey: (props: { transport: JourneyTransport; journey: string }) => ReactElement;
+  readonly draws: ReadonlySet<string>;
+  /** The images drawn in `root`. */
+  images(root: HTMLElement): number;
+}
+
+const bindings: readonly Binding[] = [
+  {
+    name: "React DOM",
+    Journey: dom.Journey as unknown as Binding["Journey"],
+    draws: new Set(Object.keys(dom.defaultComponents)),
+    images: (root) => root.querySelectorAll("img").length,
+  },
+  {
+    name: "React Native",
+    Journey: native.Journey as unknown as Binding["Journey"],
+    draws: new Set(Object.keys(native.defaultComponents)),
+    images: (root) => root.querySelectorAll('[role="img"]').length,
+  },
+];
+
+interface Listed {
+  file: string;
+}
+
+const listed = (
+  JSON.parse(readFileSync(join(fixturesDir, "fixtures.json"), "utf8")) as { fixtures: Listed[] }
+).fixtures.map((entry) => entry.file);
+
+/** Every element of `elements`, at any depth of a group or a row. */
+function walk(elements: readonly JourneyElement[]): JourneyElement[] {
+  const all: JourneyElement[] = [];
+  for (const element of elements) {
+    all.push(element);
+    const inner = (element as { elements?: unknown }).elements;
+    if (Array.isArray(inner)) all.push(...walk(inner as JourneyElement[]));
+  }
+  return all;
+}
+
+function field(element: JourneyElement, name: string): unknown {
+  return (element as unknown as Record<string, unknown>)[name];
+}
+
+function disabled(node: Element): boolean {
+  return node.hasAttribute("disabled") || node.getAttribute("aria-disabled") === "true";
+}
+
+/** What a binding is expected to draw for `answer`. */
+function expected(answer: JourneyAnswer, binding: Binding) {
+  if (answer.__typename !== "JourneyScreen") {
+    const shown =
+      answer.__typename === "JourneyWaiting" && answer.reason === "unsupported_elements";
+    return { text: shown ? notice : "" };
+  }
+  const all = walk(answer.elements);
+  const blocked = all.some((element) => !binding.draws.has(element.type));
+  const outcomes = answer.moves.outcomes;
+  const buttons = all
+    .filter((element) => element.type === "button")
+    .filter((element) => outcomes.includes(field(element, "outcome") as string))
+    .map((element) => ({ name: field(element, "label") as string, disabled: blocked }));
+  if (answer.moves.back) buttons.push({ name: "Back", disabled: false });
+  return {
+    blocked,
+    headings: all
+      .filter((element) => element.type === "heading")
+      .map((element) => field(element, "text") as string),
+    texts: all
+      .filter((element) => element.type === "text")
+      .map((element) => field(element, "text") as string),
+    links: all
+      .filter((element) => element.type === "link")
+      .filter((element) => linkTarget(field(element, "href"), undefined) !== null)
+      .map((element) => field(element, "label") as string),
+    images: all.filter(
+      (element) =>
+        element.type === "image" &&
+        typeof field(element, "src") === "string" &&
+        /^(https:\/\/|data:)/.test(field(element, "src") as string),
+    ).length,
+    questions: all
+      .filter((element) => questionTypes.has(element.type))
+      .map((element) => field(element, "label") as string),
+    buttons,
+    progress: answer.progress !== null,
+  };
+}
+
+async function draw(binding: Binding, answer: JourneyAnswer, payload?: JourneyPayload) {
+  const fake = transportFor(answer, payload);
+  const view = render(
+    createElement(binding.Journey, { transport: fake.transport, journey: "journey-1" }),
+  );
+  await settled();
+  return { ...fake, root: view.container };
+}
+
+const rows = listed
+  .map((file) => ({ file, answer: answerOf(file) }))
+  .filter((row): row is { file: string; answer: JourneyAnswer } => row.answer !== null);
+
+describe("the shared table", () => {
+  it("holds every recorded fixture that answers, and only the errors are left out", () => {
+    const left = listed.filter((file) => answerOf(file) === null);
+    for (const file of left) {
+      const text = readFileSync(join(fixturesDir, file), "utf8");
+      const parsed = JSON.parse(text) as {
+        data?: Record<string, { answer?: unknown } | null>;
+        errors?: unknown[];
+      };
+      const root = parsed.data === undefined ? null : Object.values(parsed.data)[0];
+      // An error answer, or a refused move whose findings are drawn on the
+      // screen before it (the findings rows below).
+      expect(
+        (Array.isArray(parsed.errors) && parsed.errors.length > 0) ||
+          (root !== null && root !== undefined && root.answer === null),
+        file,
+      ).toBe(true);
+    }
+    expect(rows.length).toBeGreaterThan(0);
+  });
+
+  for (const { file, answer } of rows) {
+    const holdsQuestion =
+      answer.__typename === "JourneyScreen" &&
+      walk(answer.elements).some((element) => questionTypes.has(element.type));
+    const label = holdsQuestion
+      ? `${file} (holds a question: the React Native side takes the fallback until it draws questions)`
+      : file;
+
+    describe(label, () => {
+      for (const binding of bindings) {
+        it(`is drawn by ${binding.name} as the table expects`, async () => {
+          const { root } = await draw(binding, answer);
+          const want = expected(answer, binding);
+          if (answer.__typename !== "JourneyScreen") {
+            expect(root.textContent).toBe(want.text);
+            return;
+          }
+          if (holdsQuestion && binding.name === "React Native") expect(want.blocked).toBe(true);
+          const text = root.textContent ?? "";
+          const headings = Array.from(
+            root.querySelectorAll('[role="heading"], h1, h2, h3, h4, h5, h6'),
+          );
+          for (const heading of want.headings ?? []) {
+            expect(headings.map((node) => node.textContent)).toContain(heading);
+          }
+          for (const words of want.texts ?? []) expect(text).toContain(words);
+          const links = Array.from(root.querySelectorAll('a, [role="link"]'));
+          expect(links.map((node) => node.textContent)).toEqual(want.links);
+          expect(binding.images(root)).toBe(want.images);
+          for (const question of want.questions ?? []) {
+            if (binding.draws.has("text_question")) expect(text).toContain(question);
+          }
+          const buttons = Array.from(root.querySelectorAll('button, [role="button"]'));
+          expect(
+            buttons.map((node) => ({ name: node.textContent, disabled: disabled(node) })),
+          ).toEqual(want.buttons);
+          expect(text.includes(notice)).toBe(want.blocked);
+          expect(root.querySelectorAll('progress, [role="progressbar"]').length).toBe(
+            want.progress ? 1 : 0,
+          );
+        });
+      }
+    });
+  }
+});
+
+function finding(elementKey: string | null, message: string): JourneyFinding {
+  return { code: "invalid", message, field: null, elementKey, position: null, authorMessage: null };
+}
+
+/** The finding texts drawn as alerts, and those drawn without a role. */
+function placed(root: HTMLElement, messages: readonly string[]) {
+  const nodes = Array.from(root.querySelectorAll("*")).filter(
+    (node) => node.children.length === 0 && messages.includes(node.textContent ?? ""),
+  );
+  return {
+    alerts: nodes.filter((node) => node.getAttribute("role") === "alert").map((n) => n.textContent),
+    beside: nodes.filter((node) => node.getAttribute("role") !== "alert").map((n) => n.textContent),
+  };
+}
+
+describe("findings in the shared table", () => {
+  it("are placed alike: beside a drawn element, with the screen for one undrawn or named by none", async () => {
+    // Back is offered so that the findings arrive by a move both bindings
+    // make, a blocked screen included: the payload of a back carries them.
+    const start = answerOf("registration-start.json") as Screen;
+    const answer: Screen = { ...start, moves: { ...start.moves, back: true } };
+    const refused = JSON.parse(
+      readFileSync(join(fixturesDir, "registration-details-refused.json"), "utf8"),
+    ) as { data: Record<string, JourneyPayload> };
+    const recorded = Object.values(refused.data)[0] as JourneyPayload;
+    const heading = walk(answer.elements).find((element) => element.type === "heading");
+    const findings = [
+      ...recorded.findings,
+      finding(heading?.key ?? null, "Check this heading."),
+      finding(null, "The screen fails a check."),
+    ];
+    const messages = findings.map((one) => one.authorMessage ?? one.message);
+    for (const binding of bindings) {
+      const drawn = await draw(binding, answer, { journey: "journey-1", answer: null, findings });
+      const button = Array.from(drawn.root.querySelectorAll('button, [role="button"]')).find(
+        (node) => node.textContent === "Back",
+      );
+      await act(async () => {
+        if (button !== undefined) fireEvent.click(button);
+      });
+      await settled();
+      const where = placed(drawn.root, messages);
+      const recordedTexts = recorded.findings.map((one) => one.authorMessage ?? one.message);
+      expect(where.beside).toContain("Check this heading.");
+      expect(where.alerts).toContain("The screen fails a check.");
+      if (binding.draws.has("text_question")) {
+        // The recorded findings name a question this binding draws.
+        for (const text of recordedTexts) expect(where.beside).toContain(text);
+      } else {
+        // A question this binding does not draw yet keeps its findings with the screen's.
+        for (const text of recordedTexts) expect(where.alerts).toContain(text);
+      }
+      cleanup();
+    }
+  });
+});

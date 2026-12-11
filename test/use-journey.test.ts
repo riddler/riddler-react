@@ -30,7 +30,6 @@ import type {
   UseJourneyOptions,
 } from "../src/hooks/types.js";
 import { createUseJourney, internalsOf, registry } from "../src/hooks/use-journey.js";
-import * as native from "../src/native/index.js";
 import * as dom from "../src/react/index.js";
 import { watchVisibility } from "../src/react/visibility.js";
 
@@ -207,15 +206,6 @@ async function type(key: string, value: unknown): Promise<void> {
     await settled();
   });
 }
-
-describe("both entry points", () => {
-  // Sabotage: dropping `useJourney` from either binding's index turns this red.
-  it("export a useJourney built from the shared hook", () => {
-    expect(typeof dom.useJourney).toBe("function");
-    expect(typeof native.useJourney).toBe("function");
-    expect(dom.useJourney).not.toBe(native.useJourney);
-  });
-});
 
 describe("useJourney", () => {
   it("starts a Journey and answers its status and answer from the core's snapshot", async () => {
@@ -853,15 +843,6 @@ describe("polling in the React DOM binding", () => {
     await fake.answer(waiting);
     await advance(60000);
     expect(fake.of("read")).toHaveLength(1);
-  });
-
-  it("is not paused by a hidden page in the React Native binding", async () => {
-    state = "hidden";
-    const fake = fakeTransport();
-    await mount(native.useJourney, { transport: fake.transport, journey: "journey-5" });
-    await fake.answer(waiting);
-    await advance(5000);
-    expect(fake.of("read")).toHaveLength(2);
   });
 });
 

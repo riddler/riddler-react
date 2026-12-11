@@ -1,16 +1,14 @@
 // The React Native binding: `@riddler/react/native`.
 //
-// It holds the hook and the registry, built from the shared React folder
-// (`src/hooks`) with this binding's default components. It is one of the
-// two binding folders, so it may import `react` and `react-native`; the
-// headless core under `src/core` may not. Pausing polls while the app is in
-// the background is not wired here yet: the shared hook takes a watch for
-// it, and this binding passes none.
+// It holds the hook, the registry, the default components React Native draws
+// the element types with and the `Journey` component that lays a screen out
+// with them, built from the shared React folder (`src/hooks`), and pauses a
+// waiting Journey's polls while the app is in the background. It is one of
+// the two binding folders, so it may import `react` and `react-native`; the
+// headless core under `src/core` may not. Nothing is styled but a `row`'s
+// layout and a row's element's weight.
 //
 // Each binding re-exports the core's public names.
-
-import type { Registry } from "../hooks/types.js";
-import { createUseJourney } from "../hooks/use-journey.js";
 
 export * from "../core/index.js";
 export type {
@@ -19,14 +17,6 @@ export type {
   JourneyHandle,
   UseJourneyOptions,
 } from "../hooks/types.js";
-
-/**
- * The components this binding draws each element type with. The default
- * components land type by type; until one is here, an element of its type
- * is drawn only by a component the host registers, and is otherwise one the
- * client does not draw.
- */
-const defaults: Registry = Object.freeze({});
-
-/** Holds one Journey: starts or resumes it, draws its answer and answers the moves a host makes. */
-export const useJourney = createUseJourney(defaults);
+export { useJourney } from "./binding.js";
+export { defaultComponents } from "./components.js";
+export { Journey } from "./journey.js";

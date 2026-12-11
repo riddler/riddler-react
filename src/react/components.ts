@@ -32,6 +32,7 @@ import type { RiddlerElement } from "../core/elements.generated.js";
 import type { JourneyFinding } from "../core/envelope.js";
 import { instantFor, wallFor } from "../hooks/datetime.js";
 import { DrawingContext } from "../hooks/drawing.js";
+import { findingText, present } from "../hooks/screen.js";
 import type { ElementProps, RiddlerComponents, RiddlerElementOf } from "../hooks/types.js";
 import { imageSource, linkTarget } from "../hooks/urls.js";
 
@@ -44,11 +45,6 @@ function el(tag: string, props: Record<string, unknown>, ...children: ReactNode[
     if (value !== undefined && value !== null) drawn[name] = value;
   }
   return createElement(tag, drawn, ...children);
-}
-
-/** `text` where it is a string with something other than spaces in it; null otherwise. */
-function present(text: unknown): string | null {
-  return typeof text === "string" && text.trim() !== "" ? text : null;
 }
 
 /** A weight as drawn: a number above zero, as riddler presents one on a row's element. */
@@ -97,11 +93,6 @@ function accessibleDescription(accessible: Accessible): ReactNode {
     },
     accessible.description,
   );
-}
-
-/** What a finding shows: its `authorMessage` where it has one, else its `message`. */
-export function findingText(finding: JourneyFinding): string {
-  return present(finding.authorMessage) ?? finding.message;
 }
 
 /** The `id` of each finding drawn beside an element. */
