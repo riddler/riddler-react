@@ -16,17 +16,18 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { createElement, type ReactElement } from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { Linking } from "react-native";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { JourneyElement } from "../src/core/elements.generated.js";
 import type { JourneyAnswer, JourneyFinding, JourneyPayload } from "../src/core/envelope.js";
 import type { JourneyTransport } from "../src/core/transport.js";
-import { linkTarget } from "../src/hooks/urls.js";
 import * as native from "../src/native/index.js";
 import * as dom from "../src/react/index.js";
 import { answerOf, fixturesDir, type Screen, settled, transportFor } from "./native-helpers.js";
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
 });
 
 const notice = "Part of this screen cannot be shown here, so it cannot be sent.";
@@ -43,6 +44,8 @@ interface Binding {
   readonly draws: ReadonlySet<string>;
   /** The images drawn in `root`. */
   images(root: HTMLElement): number;
+  /** Where each drawn link leads: its `href` on the DOM, the URL a press hands `Linking` on React Native. */
+  leads(links: readonly Element[]): string[];
 }
 
 const bindings: readonly Binding[] = [
@@ -51,14 +54,43 @@ const bindings: readonly Binding[] = [
     Journey: dom.Journey as unknown as Binding["Journey"],
     draws: new Set(Object.keys(dom.defaultComponents)),
     images: (root) => root.querySelectorAll("img").length,
+    leads: (links) => links.map((node) => node.getAttribute("href") ?? ""),
   },
   {
     name: "React Native",
     Journey: native.Journey as unknown as Binding["Journey"],
     draws: new Set(Object.keys(native.defaultComponents)),
     images: (root) => root.querySelectorAll('[role="img"]').length,
+    leads: (links) => {
+      const opened = vi.spyOn(Linking, "openURL").mockResolvedValue(undefined);
+      for (const node of links) fireEvent.click(node);
+      const urls = opened.mock.calls.map((call) => String(call[0]));
+      opened.mockRestore();
+      return urls;
+    },
   },
 ];
+
+/**
+ * The links each recorded fixture is expected to draw, written out by hand so
+ * that the URL rule under test is not its own oracle. Every fixture holding a
+ * link element is listed, with an empty list where none is drawn, and no
+ * other.
+ */
+const expectedLinks: Readonly<Record<string, readonly { label: string; href: string }[]>> = {
+  "registration-card-choice.json": [
+    {
+      label: "Read the lending rules",
+      href: "https://library.example.com/lending-rules",
+    },
+  ],
+  "registration-card-choice-draft.json": [
+    {
+      label: "Read the lending rules",
+      href: "https://library.example.com/lending-rules",
+    },
+  ],
+};
 
 interface Listed {
   file: string;
@@ -88,7 +120,7 @@ function disabled(node: Element): boolean {
 }
 
 /** What a binding is expected to draw for `answer`. */
-function expected(answer: JourneyAnswer, binding: Binding) {
+function expected(file: string, answer: JourneyAnswer, binding: Binding) {
   if (answer.__typename !== "JourneyScreen") {
     const shown =
       answer.__typename === "JourneyWaiting" && answer.reason === "unsupported_elements";
@@ -110,10 +142,7 @@ function expected(answer: JourneyAnswer, binding: Binding) {
     texts: all
       .filter((element) => element.type === "text")
       .map((element) => field(element, "text") as string),
-    links: all
-      .filter((element) => element.type === "link")
-      .filter((element) => linkTarget(field(element, "href"), undefined) !== null)
-      .map((element) => field(element, "label") as string),
+    links: expectedLinks[file] ?? [],
     images: all.filter(
       (element) =>
         element.type === "image" &&
@@ -162,6 +191,18 @@ describe("the shared table", () => {
     expect(rows.length).toBeGreaterThan(0);
   });
 
+  it("lists the expected links of every fixture holding a link element, and of no other", () => {
+    const holding = rows
+      .filter(
+        ({ answer }) =>
+          answer.__typename === "JourneyScreen" &&
+          walk(answer.elements).some((element) => element.type === "link"),
+      )
+      .map(({ file }) => file)
+      .sort();
+    expect(Object.keys(expectedLinks).sort()).toEqual(holding);
+  });
+
   for (const { file, answer } of rows) {
     const holdsQuestion =
       answer.__typename === "JourneyScreen" &&
@@ -174,7 +215,7 @@ describe("the shared table", () => {
       for (const binding of bindings) {
         it(`is drawn by ${binding.name} as the table expects`, async () => {
           const { root } = await draw(binding, answer);
-          const want = expected(answer, binding);
+          const want = expected(file, answer, binding);
           if (answer.__typename !== "JourneyScreen") {
             expect(root.textContent).toBe(want.text);
             return;
@@ -189,7 +230,10 @@ describe("the shared table", () => {
           }
           for (const words of want.texts ?? []) expect(text).toContain(words);
           const links = Array.from(root.querySelectorAll('a, [role="link"]'));
-          expect(links.map((node) => node.textContent)).toEqual(want.links);
+          expect(links.map((node) => node.textContent)).toEqual(
+            (want.links ?? []).map((link) => link.label),
+          );
+          expect(binding.leads(links)).toEqual((want.links ?? []).map((link) => link.href));
           expect(binding.images(root)).toBe(want.images);
           for (const question of want.questions ?? []) {
             if (binding.draws.has("text_question")) expect(text).toContain(question);
