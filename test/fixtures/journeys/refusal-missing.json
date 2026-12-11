@@ -1,0 +1,20 @@
+{
+  "data": {
+    "journey": null
+  },
+  "errors": [
+    {
+      "message": "no such journey",
+      "path": ["journey"],
+      "extensions": {
+        "code": "NO_SUCH_JOURNEY"
+      },
+      "locations": [
+        {
+          "line": 2,
+          "column": 3
+        }
+      ]
+    }
+  ]
+}

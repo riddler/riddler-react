@@ -1,0 +1,8 @@
+{
+  "data": {
+    "journey": {
+      "__typename": "JourneyDone",
+      "result": {}
+    }
+  }
+}

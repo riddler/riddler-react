@@ -1,0 +1,9 @@
+{
+  "data": {
+    "journey": {
+      "__typename": "JourneyWaiting",
+      "reason": "unsupported_elements",
+      "retryAfterMs": null
+    }
+  }
+}

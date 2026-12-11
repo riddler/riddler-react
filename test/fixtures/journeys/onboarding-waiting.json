@@ -1,0 +1,9 @@
+{
+  "data": {
+    "journey": {
+      "__typename": "JourneyWaiting",
+      "reason": "between_screens",
+      "retryAfterMs": 5000
+    }
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "data": {
+    "startJourney": {
+      "answer": {
+        "__typename": "JourneyScreen",
+        "elements": [
+          {
+            "key": "onboarding_heading",
+            "level": 1,
+            "text": "Welcome to the library network",
+            "type": "heading"
+          },
+          {
+            "key": "branch_name",
+            "label": "Which branch is joining?",
+            "placeholder": "Riverside branch",
+            "required": true,
+            "type": "text_question"
+          },
+          {
+            "key": "onboarding_branch_continue",
+            "label": "Continue",
+            "outcome": "branch_named",
+            "type": "button"
+          }
+        ],
+        "hash": null,
+        "moves": {
+          "back": false,
+          "outcomes": ["branch_named"]
+        },
+        "progress": null,
+        "screen": {
+          "key": "onboarding_branch",
+          "title": "Which branch is joining"
+        }
+      },
+      "findings": [],
+      "journey": "path=branch_onboarding&execution=540544603f5016cf9b89ba3bf34f864c"
+    }
+  }
+}

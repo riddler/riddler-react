@@ -1,0 +1,34 @@
+{
+  "data": {
+    "submitJourney": {
+      "answer": {
+        "__typename": "JourneyScreen",
+        "elements": [
+          {
+            "key": "onboarding_finished_text",
+            "text": "Every setup the branch picked has finished. The branch can lend from tomorrow morning.",
+            "type": "text"
+          },
+          {
+            "key": "onboarding_finish",
+            "label": "Finish",
+            "outcome": "onboarding_confirmed",
+            "type": "button"
+          }
+        ],
+        "hash": null,
+        "moves": {
+          "back": false,
+          "outcomes": ["onboarding_confirmed"]
+        },
+        "progress": null,
+        "screen": {
+          "key": "onboarding_finished",
+          "title": "The branch is set up"
+        }
+      },
+      "findings": [],
+      "journey": "path=branch_onboarding&execution=540544603f5016cf9b89ba3bf34f864c"
+    }
+  }
+}
