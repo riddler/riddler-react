@@ -1,0 +1,2 @@
+# Exact strings the planning-id scan may allow in this repository, one per
+# line; a line starting with "# " is a comment.
