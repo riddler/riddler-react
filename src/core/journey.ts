@@ -122,7 +122,13 @@ export function createJourneyMachine(options: JourneyMachineOptions): JourneyMac
 
   function set(next: Partial<JourneySnapshot>): void {
     snapshot = Object.freeze({ ...snapshot, ...next });
-    for (const listener of [...listeners]) listener();
+    for (const listener of [...listeners]) {
+      // A listener is the host's; one that throws neither stops the others
+      // nor leaves the state half made.
+      try {
+        listener();
+      } catch {}
+    }
   }
 
   function call<T>(
@@ -141,7 +147,12 @@ export function createJourneyMachine(options: JourneyMachineOptions): JourneyMac
     }
     return promise.then(
       (value) => {
-        if (token === latest) settle(value);
+        if (token !== latest) return;
+        try {
+          settle(value);
+        } catch {
+          failed("the answer could not be read");
+        }
       },
       (reason: unknown) => {
         if (token === latest) rejected(reason);
@@ -152,13 +163,12 @@ export function createJourneyMachine(options: JourneyMachineOptions): JourneyMac
   function rejected(reason: unknown): void {
     // A value that is not a `JourneyError` is replaced, never copied: its
     // message could carry anything the adapter saw, a response included.
-    const error =
-      reason instanceof JourneyError
-        ? reason
-        : new JourneyError(
-            "transport",
-            "the transport rejected with a value that is not a JourneyError",
-          );
+    const error = isJourneyError(reason)
+      ? reason
+      : new JourneyError(
+          "transport",
+          "the transport rejected with a value that is not a JourneyError",
+        );
     set({
       ...cleared,
       status: error.kind === "refused" ? "refused" : "failed",
@@ -250,8 +260,8 @@ export function createJourneyMachine(options: JourneyMachineOptions): JourneyMac
         return Promise.resolve();
       }
       if (answer === null || !isScreen(answer)) return Promise.resolve();
-      if (options.blocked?.(answer)) return Promise.resolve();
-      const screen = answer.screen.key;
+      const screen = screenKey(answer);
+      if (screen === null || options.blocked?.(answer)) return Promise.resolve();
       return call(
         {},
         () => transport.submit({ journey, screen, outcome, responses, supports }),
@@ -264,10 +274,11 @@ export function createJourneyMachine(options: JourneyMachineOptions): JourneyMac
       if (journey === null || snapshot.pending || snapshot.status !== "screen") {
         return Promise.resolve();
       }
-      if (answer === null || !isScreen(answer) || answer.moves.back !== true) {
+      if (answer === null || !isScreen(answer) || answer.moves?.back !== true) {
         return Promise.resolve();
       }
-      const screen = answer.screen.key;
+      const screen = screenKey(answer);
+      if (screen === null) return Promise.resolve();
       return call({}, () => transport.back({ journey, screen, supports }), showPayload);
     },
   };
@@ -336,6 +347,23 @@ function statusOf(answer: unknown): "screen" | "waiting" | "done" | null {
 
 function isScreen(answer: JourneyAnswer): answer is JourneyScreenAnswer {
   return answer.__typename === "JourneyScreen";
+}
+
+/** The drawn screen's key, or null where the answer carries none. */
+function screenKey(answer: JourneyScreenAnswer): string | null {
+  const key = (answer.screen as { key?: unknown } | null | undefined)?.key;
+  return typeof key === "string" ? key : null;
+}
+
+/**
+ * A `JourneyError`, or an error of the same name and a string `kind` from
+ * another copy of this package, which `instanceof` would not recognise.
+ */
+function isJourneyError(value: unknown): value is JourneyError {
+  if (value instanceof JourneyError) return true;
+  if (typeof value !== "object" || value === null) return false;
+  const { name, kind } = value as { name?: unknown; kind?: unknown };
+  return name === "JourneyError" && typeof kind === "string";
 }
 
 function isPayload(payload: unknown): payload is JourneyPayload {
