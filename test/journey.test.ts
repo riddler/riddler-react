@@ -190,6 +190,8 @@ describe("the sets a request names", () => {
     }
   });
 
+  // The evidence here is the gate's typecheck stage, which compiles this
+  // file: each `@ts-expect-error` below fails `tsc` if its request compiles.
   it("does not type a request without supports", () => {
     const transport = fakeTransport().transport;
     // @ts-expect-error a start without supports does not compile
@@ -455,6 +457,56 @@ describe("one move at a time", () => {
   });
 });
 
+describe("what the host is never handed", () => {
+  it("keeps the drawn screen when findings come with an answer", async () => {
+    const { fake, machine } = await onNameScreen();
+    void machine.submit("next", {});
+    const why = finding("given_name");
+    await fake.answer(payload(pinScreen, [why]));
+    expect(machine.getSnapshot()).toMatchObject({ status: "screen", answer: nameScreen });
+    expect(machine.getSnapshot().elementFindings.get("given_name")).toEqual([why]);
+  });
+
+  it("fails, and never throws, on a finding it cannot read", async () => {
+    const { fake, machine } = await onNameScreen();
+    const submitted = machine.submit("next", {});
+    await fake.answer(payload(null, [null as unknown as JourneyFinding]));
+    await expect(submitted).resolves.toBeUndefined();
+    expect(machine.getSnapshot()).toMatchObject({ status: "failed", pending: false });
+  });
+
+  it("does not throw on a submit or a back of a screen with no key", async () => {
+    const fake = fakeTransport();
+    const machine = createJourneyMachine({ transport: fake.transport });
+    void machine.resume("journey-1");
+    await fake.answer({ ...nameScreen, screen: null });
+    await expect(machine.submit("next", {})).resolves.toBeUndefined();
+    await expect(machine.back()).resolves.toBeUndefined();
+    expect(fake.calls.map((call) => call.operation)).toEqual(["read"]);
+  });
+
+  it("is not stopped by a listener that throws", async () => {
+    const fake = fakeTransport();
+    const machine = createJourneyMachine({ transport: fake.transport });
+    machine.subscribe(() => {
+      throw new Error("the host's listener");
+    });
+    const seen = record(machine);
+    void machine.start({ path: "patron_registration", scope });
+    await fake.answer(payload(nameScreen));
+    expect(seen.map((snapshot) => snapshot.status)).toEqual(["loading", "screen"]);
+    expect(machine.getSnapshot()).toMatchObject({ status: "screen", pending: false });
+  });
+
+  it("knows the one refusal from another copy of the package", async () => {
+    const { fake, machine } = await onNameScreen();
+    void machine.read();
+    const refusal = Object.assign(new Error("refused"), { name: "JourneyError", kind: "refused" });
+    await fake.fail(refusal);
+    expect(machine.getSnapshot()).toMatchObject({ status: "refused", error: refusal });
+  });
+});
+
 describe("the fallback seam", () => {
   it("refuses a submit of a blocked screen before the transport, and keeps back", async () => {
     const fake = fakeTransport();
@@ -516,6 +568,7 @@ describe("responses", () => {
     await fake.answer(payload(pinScreen));
     for (const snapshot of [...seen, machine.getSnapshot()]) {
       expect(JSON.stringify(snapshot)).not.toContain(sentinel);
+      expect(JSON.stringify([...snapshot.elementFindings])).not.toContain(sentinel);
     }
   });
 });
