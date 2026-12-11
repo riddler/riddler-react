@@ -88,6 +88,7 @@
     "@biomejs/biome": "2.5.13",
     "@types/node": "24.13.4",
     "@vitest/coverage-v8": "5.0.1",
+    "graphql": "17.1.0",
     "tsup": "8.5.1",
     "tsx": "4.23.13",
     "typedoc": "0.28.20",

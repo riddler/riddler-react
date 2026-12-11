@@ -66,7 +66,7 @@ function edit(root: string, path: string, from: string, to: string): void {
 describe("vendor:verify", () => {
   it("passes on the committed vendored files", () => {
     const result = run(copy(), "vendor.mjs", "verify");
-    expect(result.output).toContain("3 vendored files match vendored.json");
+    expect(result.output).toContain("4 vendored files match vendored.json");
     expect(result.status).toBe(0);
   });
 
