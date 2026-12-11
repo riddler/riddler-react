@@ -1,0 +1,51 @@
+{
+  "data": {
+    "submitJourney": {
+      "answer": {
+        "__typename": "JourneyScreen",
+        "elements": [
+          {
+            "answer_options": [
+              {
+                "label": "Catalogue sync",
+                "value": "bdoc_catalogue_sync"
+              },
+              {
+                "label": "Reading-list import",
+                "value": "bdoc_reading_list_import"
+              },
+              {
+                "label": "Card-reader setup",
+                "value": "bdoc_card_reader_setup"
+              }
+            ],
+            "key": "integrations",
+            "label": "Which of these should we set up for the branch?",
+            "min_selections": 1,
+            "required": true,
+            "select": "many",
+            "type": "choice_question"
+          },
+          {
+            "key": "onboarding_integrations_continue",
+            "label": "Start the setups",
+            "outcome": "integrations_chosen",
+            "type": "button"
+          }
+        ],
+        "hash": null,
+        "moves": {
+          "back": true,
+          "outcomes": ["integrations_chosen"]
+        },
+        "progress": null,
+        "screen": {
+          "key": "onboarding_integrations",
+          "title": "What the branch needs"
+        }
+      },
+      "findings": [],
+      "journey": "path=branch_onboarding&execution=540544603f5016cf9b89ba3bf34f864c"
+    }
+  }
+}

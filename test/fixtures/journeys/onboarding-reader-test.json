@@ -1,0 +1,51 @@
+{
+  "data": {
+    "submitJourney": {
+      "answer": {
+        "__typename": "JourneyScreen",
+        "elements": [
+          {
+            "key": "reader_test_intro",
+            "text": "Scan any library card at the reader, then say what happened.",
+            "type": "text"
+          },
+          {
+            "answer_options": [
+              {
+                "label": "It read the card",
+                "value": "card_read"
+              },
+              {
+                "label": "Nothing happened",
+                "value": "not_read"
+              }
+            ],
+            "key": "reader_test_result",
+            "label": "Did the reader read the card?",
+            "required": true,
+            "select": "one",
+            "type": "choice_question"
+          },
+          {
+            "key": "reader_finish",
+            "label": "Finish",
+            "outcome": "test_reported",
+            "type": "button"
+          }
+        ],
+        "hash": null,
+        "moves": {
+          "back": true,
+          "outcomes": ["test_reported"]
+        },
+        "progress": null,
+        "screen": {
+          "key": "reader_test",
+          "title": "A test card"
+        }
+      },
+      "findings": [],
+      "journey": "path=branch_onboarding&execution=540544603f5016cf9b89ba3bf34f864c"
+    }
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "data": {
+    "submitJourney": {
+      "answer": {
+        "__typename": "JourneyScreen",
+        "elements": [
+          {
+            "answer_options": [
+              {
+                "label": "Every night",
+                "value": "nightly"
+              },
+              {
+                "label": "Once a week",
+                "value": "weekly"
+              }
+            ],
+            "key": "sync_schedule",
+            "label": "How often should the catalogue sync?",
+            "required": true,
+            "select": "one",
+            "type": "choice_question"
+          },
+          {
+            "key": "catalogue_schedule_continue",
+            "label": "Continue",
+            "outcome": "schedule_chosen",
+            "type": "button"
+          }
+        ],
+        "hash": null,
+        "moves": {
+          "back": true,
+          "outcomes": ["schedule_chosen"]
+        },
+        "progress": null,
+        "screen": {
+          "key": "catalogue_schedule",
+          "title": "How often it syncs"
+        }
+      },
+      "findings": [],
+      "journey": "path=branch_onboarding&execution=540544603f5016cf9b89ba3bf34f864c"
+    }
+  }
+}

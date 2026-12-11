@@ -1,0 +1,36 @@
+{
+  "data": {
+    "submitJourney": {
+      "answer": {
+        "__typename": "JourneyScreen",
+        "elements": [
+          {
+            "key": "reading_list_term",
+            "label": "Which term are the lists for?",
+            "placeholder": "Spring term",
+            "required": true,
+            "type": "text_question"
+          },
+          {
+            "key": "reading_list_term_continue",
+            "label": "Continue",
+            "outcome": "term_given",
+            "type": "button"
+          }
+        ],
+        "hash": null,
+        "moves": {
+          "back": true,
+          "outcomes": ["term_given"]
+        },
+        "progress": null,
+        "screen": {
+          "key": "reading_list_when",
+          "title": "Which term"
+        }
+      },
+      "findings": [],
+      "journey": "path=branch_onboarding&execution=540544603f5016cf9b89ba3bf34f864c"
+    }
+  }
+}

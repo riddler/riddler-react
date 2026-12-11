@@ -1,0 +1,45 @@
+{
+  "data": {
+    "journey": {
+      "__typename": "JourneyScreen",
+      "elements": [
+        {
+          "key": "home_branch_intro",
+          "text": "A hold you place waits a week at the branch you collect from, Rosa.",
+          "type": "text"
+        },
+        {
+          "branches": [
+            {
+              "label": "Riverbend Central",
+              "value": "central"
+            },
+            {
+              "label": "Eastside",
+              "value": "eastside"
+            }
+          ],
+          "key": "home_branch",
+          "label": "Which branch will you collect holds from?",
+          "type": "branch_picker"
+        },
+        {
+          "key": "home_branch_register",
+          "label": "Register",
+          "outcome": "branch_picked",
+          "type": "button"
+        }
+      ],
+      "hash": "9de88b9d8ea072a93e3ea4b8e5cf2ebbaeb86aceba1748516a80238784d9d804",
+      "moves": {
+        "back": true,
+        "outcomes": ["branch_picked"]
+      },
+      "progress": null,
+      "screen": {
+        "key": "home_branch_pick",
+        "title": "Your branch"
+      }
+    }
+  }
+}

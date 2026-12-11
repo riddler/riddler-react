@@ -1,0 +1,109 @@
+{
+  "data": {
+    "journey": {
+      "__typename": "JourneyScreen",
+      "elements": [
+        {
+          "alt": "Riverbend Public Library",
+          "key": "library_logo",
+          "size": "small",
+          "src": "/images/logo.svg",
+          "type": "image"
+        },
+        {
+          "key": "details_heading",
+          "level": 1,
+          "text": "Register for a library card",
+          "type": "heading"
+        },
+        {
+          "key": "details_intro",
+          "text": "A card is free for anyone who lives, works or studies in Riverbend.",
+          "type": "text"
+        },
+        {
+          "key": "first_name",
+          "label": "First name",
+          "placeholder": "Rosa",
+          "required": true,
+          "type": "text_question"
+        },
+        {
+          "format": "email",
+          "help": "We write here when a hold is ready and before a loan is due.",
+          "key": "email",
+          "label": "Email address",
+          "placeholder": "rosa@example.com",
+          "required": true,
+          "type": "text_question"
+        },
+        {
+          "key": "address_group",
+          "level": 2,
+          "text": "Your address",
+          "type": "heading"
+        },
+        {
+          "key": "city",
+          "label": "Town or city",
+          "placeholder": "Riverbend",
+          "type": "text_question"
+        },
+        {
+          "key": "postal_code",
+          "label": "Postal code",
+          "placeholder": "RB4 2LT",
+          "type": "text_question"
+        },
+        {
+          "format": "integer",
+          "key": "age",
+          "label": "Age",
+          "max": 120,
+          "min": 0,
+          "required": true,
+          "type": "text_question"
+        },
+        {
+          "format": "date",
+          "help": "Patrons under 13 borrow on a family card.",
+          "key": "birth_date",
+          "label": "Date of birth",
+          "min": "1900-01-01",
+          "type": "text_question"
+        },
+        {
+          "key": "details_divider",
+          "type": "divider"
+        },
+        {
+          "held": false,
+          "help": "You type it with your card number to borrow at the self-service desk.",
+          "key": "library_pin",
+          "label": "Choose a PIN for your library card",
+          "required": true,
+          "type": "secret_question"
+        },
+        {
+          "key": "details_continue",
+          "label": "Continue",
+          "outcome": "details_submitted",
+          "type": "button",
+          "writes": {
+            "responses.details_step": ["const", 1]
+          }
+        }
+      ],
+      "hash": null,
+      "moves": {
+        "back": false,
+        "outcomes": ["details_submitted"]
+      },
+      "progress": null,
+      "screen": {
+        "key": "patron_details",
+        "title": "Your details"
+      }
+    }
+  }
+}

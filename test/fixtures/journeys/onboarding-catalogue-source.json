@@ -1,0 +1,52 @@
+{
+  "data": {
+    "submitJourney": {
+      "answer": {
+        "__typename": "JourneyScreen",
+        "elements": [
+          {
+            "key": "catalogue_heading",
+            "level": 1,
+            "text": "Sync the branch catalogue",
+            "type": "heading"
+          },
+          {
+            "answer_options": [
+              {
+                "label": "The regional union catalogue",
+                "value": "union_catalogue"
+              },
+              {
+                "label": "An export from the branch's own system",
+                "value": "branch_export"
+              }
+            ],
+            "key": "catalogue_feed",
+            "label": "Where does the branch's catalogue come from?",
+            "required": true,
+            "select": "one",
+            "type": "choice_question"
+          },
+          {
+            "key": "catalogue_source_continue",
+            "label": "Continue",
+            "outcome": "feed_chosen",
+            "type": "button"
+          }
+        ],
+        "hash": null,
+        "moves": {
+          "back": false,
+          "outcomes": ["feed_chosen"]
+        },
+        "progress": null,
+        "screen": {
+          "key": "catalogue_source",
+          "title": "Where the catalogue comes from"
+        }
+      },
+      "findings": [],
+      "journey": "path=branch_onboarding&execution=540544603f5016cf9b89ba3bf34f864c"
+    }
+  }
+}

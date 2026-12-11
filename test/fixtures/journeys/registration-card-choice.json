@@ -1,0 +1,128 @@
+{
+  "data": {
+    "submitJourney": {
+      "answer": {
+        "__typename": "JourneyScreen",
+        "elements": [
+          {
+            "key": "card_heading",
+            "level": 1,
+            "text": "Choose your card, Rosa",
+            "type": "heading"
+          },
+          {
+            "answer_options": [
+              {
+                "label": "Standard card",
+                "value": "standard"
+              },
+              {
+                "label": "Family card, for two adults and their children",
+                "value": "family"
+              },
+              {
+                "description": "For patrons in full-time education, with a longer loan period",
+                "label": "Student card",
+                "value": "student"
+              }
+            ],
+            "help": "You can change card at any branch.",
+            "key": "card_type",
+            "label": "Which card would you like?",
+            "required": true,
+            "select": "one",
+            "style": "radio",
+            "type": "choice_question",
+            "value": "standard"
+          },
+          {
+            "answer_options": [
+              {
+                "label": "Fiction",
+                "value": "fiction"
+              },
+              {
+                "label": "Local history",
+                "value": "local_history"
+              },
+              {
+                "label": "Audiobooks",
+                "value": "audiobooks"
+              },
+              {
+                "label": "Children's books",
+                "value": "children"
+              }
+            ],
+            "key": "interests",
+            "label": "Which collections should we tell you about?",
+            "max_selections": 3,
+            "min_selections": 0,
+            "required": false,
+            "select": "many",
+            "style": "checkboxes",
+            "type": "choice_question"
+          },
+          {
+            "format": "integer",
+            "key": "items_at_once",
+            "label": "How many items would you like to borrow at once?",
+            "max": 20,
+            "min": 1,
+            "step": 1,
+            "style": "slider",
+            "type": "text_question"
+          },
+          {
+            "key": "default_notice",
+            "text": "Your card is ready to collect at your home branch.",
+            "type": "text"
+          },
+          {
+            "href": "https://library.example.com/lending-rules",
+            "key": "rules_link",
+            "label": "Read the lending rules",
+            "type": "link"
+          },
+          {
+            "help": "They cover loan periods, renewals and fines.",
+            "key": "lending_rules",
+            "label": "I agree to the library's lending rules",
+            "required": true,
+            "type": "boolean_question"
+          },
+          {
+            "key": "card_finish",
+            "label": "Register",
+            "outcome": "registration_submitted",
+            "style": "primary",
+            "type": "button",
+            "writes": {
+              "responses.card_source": ["const", "online"],
+              "responses.newsletter": ["const", true]
+            }
+          },
+          {
+            "key": "card_back",
+            "label": "Back",
+            "outcome": "went_back",
+            "type": "button",
+            "validates": false
+          }
+        ],
+        "hash": "b9c2d49a6ea849df6939579516c767826a9c4835f1cec33bde4db2e5800c502c",
+        "moves": {
+          "back": false,
+          "outcomes": ["registration_submitted", "went_back"]
+        },
+        "progress": null,
+        "screen": {
+          "key": "card_choice",
+          "title": "Your card"
+        }
+      },
+      "findings": [],
+      "journey": "path=patron_registration&execution=9dc4f09cdd806fbb13e107e1bfd3729d"
+    }
+  }
+}

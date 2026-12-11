@@ -1,0 +1,52 @@
+{
+  "data": {
+    "submitJourney": {
+      "answer": {
+        "__typename": "JourneyScreen",
+        "elements": [
+          {
+            "key": "reader_heading",
+            "level": 1,
+            "text": "Set up a card reader",
+            "type": "heading"
+          },
+          {
+            "answer_options": [
+              {
+                "label": "A reader at the circulation desk",
+                "value": "desk_reader"
+              },
+              {
+                "label": "A self-checkout kiosk",
+                "value": "self_checkout"
+              }
+            ],
+            "key": "reader_kind",
+            "label": "Which reader does the branch have?",
+            "required": true,
+            "select": "one",
+            "type": "choice_question"
+          },
+          {
+            "key": "reader_model_continue",
+            "label": "Continue",
+            "outcome": "model_chosen",
+            "type": "button"
+          }
+        ],
+        "hash": null,
+        "moves": {
+          "back": false,
+          "outcomes": ["model_chosen"]
+        },
+        "progress": null,
+        "screen": {
+          "key": "reader_model",
+          "title": "Which reader"
+        }
+      },
+      "findings": [],
+      "journey": "path=branch_onboarding&execution=540544603f5016cf9b89ba3bf34f864c"
+    }
+  }
+}

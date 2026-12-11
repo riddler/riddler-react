@@ -1,0 +1,256 @@
+{
+  "recordedFrom": {
+    "repository": "https://github.com/riddler/statifier_examples",
+    "commit": "4045f974f500e80af8ed3e7fa6a5a6ceabf65087"
+  },
+  "fixtures": [
+    {
+      "file": "refusal-missing.json",
+      "source": "recorded",
+      "commit": "4045f974f500e80af8ed3e7fa6a5a6ceabf65087",
+      "operation": "journey",
+      "supports": ["riddler.screens/2"],
+      "shows": "A read of a Journey that does not exist: the one refusal."
+    },
+    {
+      "file": "invalid-scope.json",
+      "source": "recorded",
+      "commit": "4045f974f500e80af8ed3e7fa6a5a6ceabf65087",
+      "operation": "startJourney",
+      "supports": ["riddler.screens/2"],
+      "shows": "A start naming a scope with an empty kind and id: the invalid scope error."
+    },
+    {
+      "file": "onboarding-start.json",
+      "source": "recorded",
+      "commit": "4045f974f500e80af8ed3e7fa6a5a6ceabf65087",
+      "operation": "startJourney",
+      "supports": ["riddler.screens/2"],
+      "shows": "A start of the branch-library onboarding under a branch scope: its first screen."
+    },
+    {
+      "file": "onboarding-integrations.json",
+      "source": "recorded",
+      "commit": "4045f974f500e80af8ed3e7fa6a5a6ceabf65087",
+      "operation": "submitJourney",
+      "supports": ["riddler.screens/2"],
+      "shows": "The branch named: the onboarding's second screen, where Back is offered."
+    },
+    {
+      "file": "onboarding-back.json",
+      "source": "recorded",
+      "commit": "4045f974f500e80af8ed3e7fa6a5a6ceabf65087",
+      "operation": "goBack",
+      "supports": ["riddler.screens/2"],
+      "shows": "A back from the second screen: the first screen again, the branch's name still filled in."
+    },
+    {
+      "file": "onboarding-catalogue-source.json",
+      "source": "recorded",
+      "commit": "4045f974f500e80af8ed3e7fa6a5a6ceabf65087",
+      "operation": "submitJourney",
+      "supports": ["riddler.screens/2"],
+      "shows": "The onboarding's screen catalogue_source, answered to the submit of onboarding_integrations."
+    },
+    {
+      "file": "onboarding-catalogue-schedule.json",
+      "source": "recorded",
+      "commit": "4045f974f500e80af8ed3e7fa6a5a6ceabf65087",
+      "operation": "submitJourney",
+      "supports": ["riddler.screens/2"],
+      "shows": "The onboarding's screen catalogue_schedule, answered to the submit of catalogue_source."
+    },
+    {
+      "file": "onboarding-catalogue-contact.json",
+      "source": "recorded",
+      "commit": "4045f974f500e80af8ed3e7fa6a5a6ceabf65087",
+      "operation": "submitJourney",
+      "supports": ["riddler.screens/2"],
+      "shows": "The onboarding's screen catalogue_contact, answered to the submit of catalogue_schedule."
+    },
+    {
+      "file": "onboarding-reading-list-source.json",
+      "source": "recorded",
+      "commit": "4045f974f500e80af8ed3e7fa6a5a6ceabf65087",
+      "operation": "submitJourney",
+      "supports": ["riddler.screens/2"],
+      "shows": "The onboarding's screen reading_list_source, answered to the submit of catalogue_contact."
+    },
+    {
+      "file": "onboarding-reading-list-when.json",
+      "source": "recorded",
+      "commit": "4045f974f500e80af8ed3e7fa6a5a6ceabf65087",
+      "operation": "submitJourney",
+      "supports": ["riddler.screens/2"],
+      "shows": "The onboarding's screen reading_list_when, answered to the submit of reading_list_source."
+    },
+    {
+      "file": "onboarding-reading-list-titles.json",
+      "source": "recorded",
+      "commit": "4045f974f500e80af8ed3e7fa6a5a6ceabf65087",
+      "operation": "submitJourney",
+      "supports": ["riddler.screens/2"],
+      "shows": "The onboarding's screen reading_list_titles, answered to the submit of reading_list_when."
+    },
+    {
+      "file": "onboarding-reader-model.json",
+      "source": "recorded",
+      "commit": "4045f974f500e80af8ed3e7fa6a5a6ceabf65087",
+      "operation": "submitJourney",
+      "supports": ["riddler.screens/2"],
+      "shows": "The onboarding's screen reader_model, answered to the submit of reading_list_titles."
+    },
+    {
+      "file": "onboarding-reader-place.json",
+      "source": "recorded",
+      "commit": "4045f974f500e80af8ed3e7fa6a5a6ceabf65087",
+      "operation": "submitJourney",
+      "supports": ["riddler.screens/2"],
+      "shows": "The onboarding's screen reader_place, answered to the submit of reader_model."
+    },
+    {
+      "file": "onboarding-reader-test.json",
+      "source": "recorded",
+      "commit": "4045f974f500e80af8ed3e7fa6a5a6ceabf65087",
+      "operation": "submitJourney",
+      "supports": ["riddler.screens/2"],
+      "shows": "The onboarding's screen reader_test, answered to the submit of reader_place."
+    },
+    {
+      "file": "onboarding-finished.json",
+      "source": "recorded",
+      "commit": "4045f974f500e80af8ed3e7fa6a5a6ceabf65087",
+      "operation": "submitJourney",
+      "supports": ["riddler.screens/2"],
+      "shows": "The onboarding's screen onboarding_finished, answered to the submit of reader_test."
+    },
+    {
+      "file": "onboarding-done.json",
+      "source": "recorded",
+      "commit": "4045f974f500e80af8ed3e7fa6a5a6ceabf65087",
+      "operation": "submitJourney",
+      "supports": ["riddler.screens/2"],
+      "shows": "The onboarding's last submit: the Journey is done."
+    },
+    {
+      "file": "registration-start.json",
+      "source": "recorded",
+      "commit": "4045f974f500e80af8ed3e7fa6a5a6ceabf65087",
+      "operation": "startJourney",
+      "supports": ["riddler.screens/2"],
+      "shows": "A start of patron registration under the patron's own scope: the details screen."
+    },
+    {
+      "file": "registration-details-screens-2.json",
+      "source": "recorded",
+      "commit": "4045f974f500e80af8ed3e7fa6a5a6ceabf65087",
+      "operation": "journey",
+      "supports": ["riddler.screens/2"],
+      "shows": "The details screen read naming riddler.screens/2: the titled address group and its row, as a tree."
+    },
+    {
+      "file": "registration-details-no-set.json",
+      "source": "recorded",
+      "commit": "4045f974f500e80af8ed3e7fa6a5a6ceabf65087",
+      "operation": "journey",
+      "supports": null,
+      "shows": "The details screen read naming no set: the group and the row flattened, the group's title first as a heading."
+    },
+    {
+      "file": "registration-details-refused.json",
+      "source": "recorded",
+      "commit": "4045f974f500e80af8ed3e7fa6a5a6ceabf65087",
+      "operation": "submitJourney",
+      "supports": ["riddler.screens/2"],
+      "shows": "A refused submit: a date of birth in the future, answered with the authored check's finding and no answer."
+    },
+    {
+      "file": "registration-card-choice.json",
+      "source": "recorded",
+      "commit": "4045f974f500e80af8ed3e7fa6a5a6ceabf65087",
+      "operation": "submitJourney",
+      "supports": ["riddler.screens/2"],
+      "shows": "The details taken: the card screen."
+    },
+    {
+      "file": "registration-card-choice-draft.json",
+      "source": "recorded",
+      "commit": "4045f974f500e80af8ed3e7fa6a5a6ceabf65087",
+      "operation": "journey",
+      "supports": ["riddler.screens/2"],
+      "shows": "A draft read on the card screen choosing the family card: the screen presented again with the family notice, nothing stepped."
+    },
+    {
+      "file": "refusal-outsider.json",
+      "source": "recorded",
+      "commit": "4045f974f500e80af8ed3e7fa6a5a6ceabf65087",
+      "operation": "journey",
+      "supports": ["riddler.screens/2"],
+      "shows": "A read of the patron's registration from another visitor's session: the one refusal."
+    },
+    {
+      "file": "registration-done.json",
+      "source": "recorded",
+      "commit": "4045f974f500e80af8ed3e7fa6a5a6ceabf65087",
+      "operation": "submitJourney",
+      "supports": ["riddler.screens/2"],
+      "shows": "The registration's last submit: the Journey is done."
+    },
+    {
+      "file": "home-branch-with-set.json",
+      "source": "recorded",
+      "commit": "4045f974f500e80af8ed3e7fa6a5a6ceabf65087",
+      "operation": "journey",
+      "supports": ["riddler.screens/2", "library.kinds/1"],
+      "shows": "The branch screen of the home-branch registration read naming the library's own set: its branch picker drawn."
+    },
+    {
+      "file": "home-branch-without-set.json",
+      "source": "recorded",
+      "commit": "4045f974f500e80af8ed3e7fa6a5a6ceabf65087",
+      "operation": "journey",
+      "supports": ["riddler.screens/2"],
+      "shows": "The same screen read without the library's set: waiting, for elements the client does not draw."
+    },
+    {
+      "file": "draft-not-supported.json",
+      "source": "hand-written",
+      "commit": null,
+      "operation": "journey",
+      "supports": ["riddler.screens/2"],
+      "shows": "Hand-written: a draft read answered DRAFT_NOT_SUPPORTED, the error riddler_graphql gives a host with no draft function. The embedder at the recorded commit has one and answers a draft."
+    },
+    {
+      "file": "unknown-element.json",
+      "source": "hand-written",
+      "commit": null,
+      "operation": "journey",
+      "supports": ["riddler.screens/2"],
+      "shows": "Hand-written: the onboarding's first screen with an element of a type riddler does not enumerate and the client does not draw. The embedder answers no such element on these Paths."
+    },
+    {
+      "file": "onboarding-waiting.json",
+      "source": "hand-written",
+      "commit": null,
+      "operation": "journey",
+      "supports": ["riddler.screens/2"],
+      "shows": "Hand-written: a read of the onboarding answered waiting with a retry hint, the first of a waiting answer polled to done. The embedder's only waiting Path at the recorded commit is outside the library domain."
+    },
+    {
+      "file": "onboarding-waiting-done.json",
+      "source": "hand-written",
+      "commit": null,
+      "operation": "journey",
+      "supports": ["riddler.screens/2"],
+      "shows": "Hand-written: the next read of the same Journey, answered done, the end of the waiting answer polled to done."
+    },
+    {
+      "file": "waiting-no-retry.json",
+      "source": "hand-written",
+      "commit": null,
+      "operation": "journey",
+      "supports": ["riddler.screens/2"],
+      "shows": "Hand-written: a waiting answer to poll whose retryAfterMs is null. The embedder's recorded null hint is the unsupported-elements waiting, which a client does not poll."
+    }
+  ]
+}

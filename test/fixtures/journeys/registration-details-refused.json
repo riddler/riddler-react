@@ -1,0 +1,18 @@
+{
+  "data": {
+    "submitJourney": {
+      "answer": null,
+      "findings": [
+        {
+          "authorMessage": "A date of birth cannot be in the future.",
+          "code": "check.birth_date_in_future",
+          "elementKey": "birth_date",
+          "field": "checks",
+          "message": "\"Date of birth\" fails the check \"check.birth_date_in_future\"",
+          "position": null
+        }
+      ],
+      "journey": "path=patron_registration&execution=9dc4f09cdd806fbb13e107e1bfd3729d"
+    }
+  }
+}

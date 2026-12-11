@@ -1,0 +1,42 @@
+{
+  "data": {
+    "submitJourney": {
+      "answer": {
+        "__typename": "JourneyScreen",
+        "elements": [
+          {
+            "key": "catalogue_contact_intro",
+            "text": "A sync that fails leaves yesterday's catalogue in place until someone looks.",
+            "type": "text"
+          },
+          {
+            "format": "email",
+            "key": "sync_contact_email",
+            "label": "Who should hear when a sync fails?",
+            "placeholder": "desk@example.com",
+            "required": true,
+            "type": "text_question"
+          },
+          {
+            "key": "catalogue_start",
+            "label": "Start syncing",
+            "outcome": "sync_confirmed",
+            "type": "button"
+          }
+        ],
+        "hash": null,
+        "moves": {
+          "back": true,
+          "outcomes": ["sync_confirmed"]
+        },
+        "progress": null,
+        "screen": {
+          "key": "catalogue_contact",
+          "title": "When a sync fails"
+        }
+      },
+      "findings": [],
+      "journey": "path=branch_onboarding&execution=540544603f5016cf9b89ba3bf34f864c"
+    }
+  }
+}

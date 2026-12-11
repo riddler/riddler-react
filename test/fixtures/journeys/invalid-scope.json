@@ -1,0 +1,20 @@
+{
+  "data": {
+    "startJourney": null
+  },
+  "errors": [
+    {
+      "message": "invalid journey scope",
+      "path": ["startJourney"],
+      "extensions": {
+        "code": "INVALID_JOURNEY_SCOPE"
+      },
+      "locations": [
+        {
+          "line": 2,
+          "column": 3
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,52 @@
+{
+  "data": {
+    "submitJourney": {
+      "answer": {
+        "__typename": "JourneyScreen",
+        "elements": [
+          {
+            "key": "reading_list_heading",
+            "level": 1,
+            "text": "Import reading lists",
+            "type": "heading"
+          },
+          {
+            "answer_options": [
+              {
+                "label": "A spreadsheet from each school",
+                "value": "spreadsheet"
+              },
+              {
+                "label": "A link to a shared booklist",
+                "value": "booklist_link"
+              }
+            ],
+            "key": "reading_list_format",
+            "label": "How do the schools send their reading lists?",
+            "required": true,
+            "select": "one",
+            "type": "choice_question"
+          },
+          {
+            "key": "reading_list_source_continue",
+            "label": "Continue",
+            "outcome": "format_chosen",
+            "type": "button"
+          }
+        ],
+        "hash": null,
+        "moves": {
+          "back": false,
+          "outcomes": ["format_chosen"]
+        },
+        "progress": null,
+        "screen": {
+          "key": "reading_list_source",
+          "title": "Where the lists come from"
+        }
+      },
+      "findings": [],
+      "journey": "path=branch_onboarding&execution=540544603f5016cf9b89ba3bf34f864c"
+    }
+  }
+}

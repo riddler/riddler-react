@@ -1,0 +1,36 @@
+{
+  "data": {
+    "submitJourney": {
+      "answer": {
+        "__typename": "JourneyScreen",
+        "elements": [
+          {
+            "key": "reader_location",
+            "label": "Where in the branch is it?",
+            "placeholder": "Beside the returns slot",
+            "required": true,
+            "type": "text_question"
+          },
+          {
+            "key": "reader_location_continue",
+            "label": "Continue",
+            "outcome": "location_given",
+            "type": "button"
+          }
+        ],
+        "hash": null,
+        "moves": {
+          "back": true,
+          "outcomes": ["location_given"]
+        },
+        "progress": null,
+        "screen": {
+          "key": "reader_place",
+          "title": "Where it stands"
+        }
+      },
+      "findings": [],
+      "journey": "path=branch_onboarding&execution=540544603f5016cf9b89ba3bf34f864c"
+    }
+  }
+}

@@ -1,0 +1,51 @@
+{
+  "data": {
+    "submitJourney": {
+      "answer": {
+        "__typename": "JourneyScreen",
+        "elements": [
+          {
+            "key": "reading_list_holds_intro",
+            "text": "A title on a list can wait at the branch before the class asks for it.",
+            "type": "text"
+          },
+          {
+            "answer_options": [
+              {
+                "label": "Place a hold on every title",
+                "value": "place_holds"
+              },
+              {
+                "label": "Import the lists only",
+                "value": "lists_only"
+              }
+            ],
+            "key": "reading_list_holds",
+            "label": "What should the import do with the titles?",
+            "required": true,
+            "select": "one",
+            "type": "choice_question"
+          },
+          {
+            "key": "reading_list_import_confirm",
+            "label": "Import",
+            "outcome": "import_confirmed",
+            "type": "button"
+          }
+        ],
+        "hash": null,
+        "moves": {
+          "back": true,
+          "outcomes": ["import_confirmed"]
+        },
+        "progress": null,
+        "screen": {
+          "key": "reading_list_titles",
+          "title": "Holding the titles"
+        }
+      },
+      "findings": [],
+      "journey": "path=branch_onboarding&execution=540544603f5016cf9b89ba3bf34f864c"
+    }
+  }
+}

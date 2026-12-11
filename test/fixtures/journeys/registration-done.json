@@ -1,0 +1,12 @@
+{
+  "data": {
+    "submitJourney": {
+      "answer": {
+        "__typename": "JourneyDone",
+        "result": {}
+      },
+      "findings": [],
+      "journey": "path=patron_registration&execution=9dc4f09cdd806fbb13e107e1bfd3729d"
+    }
+  }
+}
