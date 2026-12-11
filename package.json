@@ -59,7 +59,7 @@
   },
   "scripts": {
     "prepack": "node scripts/publish-guard.mjs",
-    "gate": "node --version && pnpm run typecheck && pnpm run lint && pnpm run neutrality && vitest run --coverage && pnpm run build && pnpm run docs",
+    "gate": "node --version && pnpm run vendor:verify && pnpm run elements:check && pnpm run typecheck && pnpm run lint && pnpm run neutrality && vitest run --coverage && pnpm run build && pnpm run docs",
     "gate:loop": "pnpm run typecheck && pnpm run lint && pnpm run test",
     "typecheck": "tsc --noEmit -p tsconfig.src.json && tsc --noEmit",
     "docs": "typedoc",
@@ -67,7 +67,10 @@
     "format": "biome format --write .",
     "test": "vitest run",
     "build": "tsup",
-    "neutrality": "node scripts/engine-neutrality.mjs"
+    "neutrality": "node scripts/engine-neutrality.mjs",
+    "vendor:verify": "node scripts/vendor.mjs verify",
+    "elements:generate": "node scripts/generate-element-types.mjs",
+    "elements:check": "node scripts/generate-element-types.mjs --check"
   },
   "peerDependencies": {
     "react": ">=18",

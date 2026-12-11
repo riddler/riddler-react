@@ -1,0 +1,26 @@
+{
+  "sources": {
+    "riddler": {
+      "repository": "https://github.com/riddler/riddler-ex",
+      "tag": "v0.10.0",
+      "commit": "e3a656ac5cb3b78a436a580414ee65716109b223",
+      "files": [
+        {
+          "path": "priv/schemas/presented-answer.schema.json",
+          "vendored": "vendor/riddler/presented-answer.schema.json",
+          "sha256": "8a7f2774b2efc6b7b708ad297d1c4f15c7093b504685fce16a1d2cbdfc65983a"
+        },
+        {
+          "path": "priv/schemas/submit.schema.json",
+          "vendored": "vendor/riddler/submit.schema.json",
+          "sha256": "b17e1c8d6e0fcdd7eb54106cb6ad5d38024bb7785a5af204b1fe03cb09e1453c"
+        },
+        {
+          "path": "priv/schemas/finding.schema.json",
+          "vendored": "vendor/riddler/finding.schema.json",
+          "sha256": "6ce92c6296dbb555bc04de3b69bee187660059a1f702f8de3126c67a5ad4a0d1"
+        }
+      ]
+    }
+  }
+}
