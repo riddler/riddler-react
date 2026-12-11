@@ -21,6 +21,18 @@
           "sha256": "6ce92c6296dbb555bc04de3b69bee187660059a1f702f8de3126c67a5ad4a0d1"
         }
       ]
+    },
+    "riddler_graphql": {
+      "repository": "https://github.com/riddler/riddler_graphql",
+      "tag": "v0.2.0",
+      "commit": "4b327a466aa24ae35de2e3bfe5543689bf30a271",
+      "files": [
+        {
+          "path": "priv/riddler_graphql.graphql",
+          "vendored": "vendor/riddler_graphql/riddler_graphql.graphql",
+          "sha256": "6c270efdc326b86da78d540c5c94624c19d3ad5fbcdd64b7c7256b75bf207131"
+        }
+      ]
     }
   }
 }

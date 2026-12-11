@@ -1,0 +1,144 @@
+schema {
+  mutation: RootMutationType
+  query: RootQueryType
+}
+
+type RootQueryType {
+  "Where the Journey named `id` is; with `draft`, its screen presented again against the draft."
+  journey(
+    id: ID!
+
+    "The visitor's unsent responses on the screen drawn, as an object keyed by element key. It steps nothing and stores nothing; a secret question's response is dropped from it before the host sees it."
+    draft: RiddlerJSON
+
+    "The names of the sets of element types the client draws, such as `riddler.screens\/2`; the answer is fitted to them. Null or empty names no set, read as `riddler.screens\/1`."
+    supports: [String!]
+  ): JourneyAnswer
+}
+
+type RootMutationType {
+  "Starts a Journey of the Path named `path`, under the scope the client names."
+  startJourney(
+    path: ID!
+
+    scope: JourneyScopeInput!
+
+    "The names of the sets of element types the client draws, such as `riddler.screens\/2`; the answer is fitted to them. Null or empty names no set, read as `riddler.screens\/1`."
+    supports: [String!]
+  ): JourneyPayload
+
+  "Submits the screen `screen` of a Journey with an outcome and its responses."
+  submitJourney(
+    journey: ID!
+
+    screen: String!
+
+    outcome: String!
+
+    responses: RiddlerJSON!
+
+    "The names of the sets of element types the client draws, such as `riddler.screens\/2`; the answer is fitted to them. Null or empty names no set, read as `riddler.screens\/1`."
+    supports: [String!]
+  ): JourneyPayload
+
+  "Asks to go back from the screen `screen` of a Journey."
+  goBack(
+    journey: ID!
+
+    screen: String!
+
+    "The names of the sets of element types the client draws, such as `riddler.screens\/2`; the answer is fitted to them. Null or empty names no set, read as `riddler.screens\/1`."
+    supports: [String!]
+  ): JourneyPayload
+}
+
+"What a Journey mutation answers."
+type JourneyPayload {
+  "The host's name for the Journey."
+  journey: ID!
+
+  "Where the Journey is now; null when the payload answers findings."
+  answer: JourneyAnswer
+
+  "Why the mutation was refused; empty when the host took it."
+  findings: [JourneyFinding!]!
+}
+
+input JourneyScopeInput {
+  kind: String!
+  id: String!
+}
+
+type JourneyFinding {
+  code: String!
+  message: String!
+  field: String
+  elementKey: String
+  position: JourneyPosition
+  authorMessage: String
+}
+
+type JourneyPosition {
+  line: Int!
+  column: Int!
+}
+
+"Where a Journey is for the visitor: a screen, waiting or done."
+union JourneyAnswer = JourneyScreen | JourneyWaiting | JourneyDone
+
+"A screen for the visitor to fill in and submit."
+type JourneyScreen {
+  screen: JourneyScreenInfo!
+
+  "The elements the visitor is shown, in document order, as the presented answer carries them."
+  elements: RiddlerJSON!
+
+  moves: JourneyMoves!
+
+  "How far through the Journey the visitor is; null where the host supplied none."
+  progress: JourneyProgress
+
+  "The SHA-256 digest of the screen answer as presented, its own hash left out, in lowercase hexadecimal, which riddler puts on a screen answer for a client that names a set it supports; null where the answer carries none."
+  hash: String
+}
+
+"The screen's key and title."
+type JourneyScreenInfo {
+  key: String!
+
+  "The screen's title as the document wrote it; null where it wrote none."
+  title: String
+}
+
+"What a client may submit from the screen."
+type JourneyMoves {
+  "The outcome of each shown button, in document order."
+  outcomes: [String!]!
+
+  "Whether the host lets the visitor go back from this screen."
+  back: Boolean!
+}
+
+"Step `step` of `of`, as the host supplied it."
+type JourneyProgress {
+  step: Int!
+  of: Int!
+}
+
+"The host's execution is waiting; the client asks again later."
+type JourneyWaiting {
+  "Why the execution is waiting, as the host said it."
+  reason: String
+
+  "How long the host suggests a client waits before asking again, in milliseconds."
+  retryAfterMs: Int
+}
+
+"The Journey is finished."
+type JourneyDone {
+  "The host's result, carried whole and never read."
+  result: RiddlerJSON
+}
+
+"A JSON value carried unchanged: an object, a list, a string, a number, a boolean or null."
+scalar RiddlerJSON

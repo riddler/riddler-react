@@ -56,6 +56,10 @@ const SOURCES = {
       "priv/schemas/finding.schema.json",
     ],
   },
+  riddler_graphql: {
+    repository: "https://github.com/riddler/riddler_graphql",
+    files: ["priv/riddler_graphql.graphql"],
+  },
 };
 
 function die(message) {

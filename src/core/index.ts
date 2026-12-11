@@ -10,3 +10,14 @@
 // run time.
 
 export type { HostElements, JourneyElement, RiddlerElement } from "./elements.generated.js";
+
+// The envelope (`envelope.ts`) is the core's own, written by hand in GraphQL's
+// spelling and checked against riddler_graphql's schema definition by a test;
+// it is types only as well.
+
+export type {
+  JourneyAnswer,
+  JourneyFinding,
+  JourneyPayload,
+  JourneyScopeInput,
+} from "./envelope.js";
