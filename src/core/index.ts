@@ -21,3 +21,10 @@ export type {
   JourneyPayload,
   JourneyScopeInput,
 } from "./envelope.js";
+
+// The transport seam (`transport.ts`): the interface a server is reached
+// through and the one error a transport rejects with. The Journey's state
+// machine (`journey.ts`) is internal; its status values are exported.
+
+export type { JourneyStatus } from "./journey.js";
+export { JourneyError, type JourneyTransport, type Responses } from "./transport.js";
