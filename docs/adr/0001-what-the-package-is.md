@@ -798,14 +798,17 @@ defaults, keyed by type. Each is a function of its own element's
 `ElementProps`, so a host reads one back out, `defaultComponents.text`, and
 draws or wraps it with no cast and no `any` (`defaultComponents` in
 `src/react/components.ts`, and `test/host-types/wrap-default.ts`, which compiles
-only while that holds). `ComponentMap` keeps the shape it has on `main`, a
-component of `ElementProps` of `never` for every type, for one reason: React's
-`ComponentType` admits a class, whose `defaultProps` makes it invariant in its
-props, so a map typed per type would refuse a `memo` or a class component a
-host registers for one of riddler's types. The defaults' own type, not the
-map's, is what makes reading one back cast-free. The registry drops an entry
-that holds no component, so a type left `undefined` in a host's map takes the
-fallback rather than counting as drawn (`registry` in
+only while that holds). `ComponentMap` is typed per type: each of riddler's
+types, and each type a host adds to `HostElements` (Decision 9), takes an
+optional component written for that type's own element, a function, a `memo`
+or a class, and refuses one written for another type's (`ComponentMap` in
+`src/hooks/types.ts`; `test/host-types/wrap-default.ts` registers a `memo` and
+a class under `text` and is refused an image's under it). This replaces the
+`ComponentMap` under "TypeScript signatures", a component of `ElementProps` of
+`any` under any string: a host's own type is registered once the host has
+added it to `HostElements`, as Decision 9 has it type its elements. The
+registry drops an entry that holds no component, so a type left `undefined` in
+a host's map takes the fallback rather than counting as drawn (`registry` in
 `src/hooks/use-journey.ts`).
 
 **A host's zone (Decision 15).** A host that overrides the device's zone
@@ -841,10 +844,18 @@ time in UTC and then at the wall time that offset gives (`wallFor` in
 `https://` or `data:`, or is host-relative; a link's `href` when it opens on
 `https://` or is host-relative. Host-relative is a path opening on a single
 `/`; it is resolved against the origin of `baseUrl`, its scheme and host,
-and is not drawn where there is no `baseUrl`. Anything else is not drawn, and
-neither is a URL holding a space, a control character or a backslash, which a
-browser would drop or read as a `/` (`imageSource` and `linkTarget` in
-`src/hooks/urls.ts`).
+and is not drawn where there is no `baseUrl` or where `baseUrl` is not an
+`https:` URL, so a URL resolved against it is `https:` too. Anything else is
+not drawn, and neither is a URL holding a space, a control character or a
+backslash, which a browser would drop or read as a `/` (`imageSource` and
+`linkTarget` in `src/hooks/urls.ts`).
+
+**Where `baseUrl`, `timeZone` and `zoneOffset` take effect.** They are
+options of the hook's `UseJourneyOptions`, so the `Journey` component takes
+them with the rest, and they are read by the default components the `Journey`
+component draws (`Journey` hands them down). The hook does not read them: a
+host that calls `useJourney` and draws `defaultComponents` itself, outside a
+`Journey`, has the device's zone and no `baseUrl`.
 
 **What the `Journey` component draws in each state.** A screen is laid out as
 the component's comment in `src/react/journey.ts` says. The waiting answer

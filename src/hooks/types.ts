@@ -4,7 +4,7 @@
 // re-exports them; this folder is not an entry point of its own.
 
 import type { ComponentType, ReactNode } from "react";
-import type { JourneyElement, RiddlerElement } from "../core/elements.generated.js";
+import type { HostElements, JourneyElement, RiddlerElement } from "../core/elements.generated.js";
 import type { JourneyAnswer, JourneyFinding, JourneyScopeInput } from "../core/envelope.js";
 import type { JourneyStatus } from "../core/journey.js";
 import type { JourneyTransport } from "../core/transport.js";
@@ -34,11 +34,23 @@ export interface ElementProps<E extends JourneyElement = JourneyElement> {
 }
 
 /**
- * An element type to the component that draws it (ADR-0001, Decision 8). A
- * component written for any one element type's props is accepted: the
- * registry hands each component the props of the element it draws.
+ * An element type to the component that draws it (ADR-0001, Decision 8, and
+ * its Note of 2026-12-11 on the DOM components). Each of riddler's types, and
+ * each type a host adds to `HostElements` (Decision 9), takes a component -
+ * a function, a `memo` or a class - written for that type's own element, and
+ * refuses one written for another type's.
  */
-export type ComponentMap = { [type: string]: ComponentType<ElementProps<never>> };
+export type ComponentMap = {
+  [T in (RiddlerElement | HostElements[keyof HostElements])["type"]]?: ComponentType<
+    ElementProps<Extract<RiddlerElement | HostElements[keyof HostElements], { type: T }>>
+  >;
+};
+
+/**
+ * The registry as the bindings read it: a type, any string, to the component
+ * that draws it. Internal to the bindings; a host writes a `ComponentMap`.
+ */
+export type Registry = { readonly [type: string]: ComponentType<ElementProps<never>> };
 
 /** riddler's element of the type `T`. */
 export type RiddlerElementOf<T extends RiddlerElement["type"]> = Extract<
@@ -50,7 +62,7 @@ export type RiddlerElementOf<T extends RiddlerElement["type"]> = Extract<
  * riddler's twelve types, each to a component written for its own element:
  * the type of a binding's `defaultComponents`. A default read back out of it
  * is a function of its own element's props, so a host draws or wraps it with
- * no cast, and it is accepted wherever a `ComponentMap` is.
+ * no cast, and it is a `ComponentMap`.
  */
 export type RiddlerComponents = {
   readonly [T in RiddlerElement["type"]]: (props: ElementProps<RiddlerElementOf<T>>) => ReactNode;
@@ -71,7 +83,8 @@ export interface UseJourneyOptions {
   /**
    * A zone name, such as `"America/Denver"`, that a datetime question is
    * drawn and sent in, in place of the device's own zone; read only beside
-   * `zoneOffset` (ADR-0001, Decision 15, and its Note of 2026-12-11).
+   * `zoneOffset` (ADR-0001, Decision 15, and its Note of 2026-12-11). Read by
+   * the default components the `Journey` component draws, not by the hook.
    */
   timeZone?: string;
   /**
@@ -80,13 +93,16 @@ export interface UseJourneyOptions {
    * `YYYY-MM-DDTHH:MM` or `YYYY-MM-DDTHH:MM:SS`, and the zone's name, and for
    * a wall time the zone skips or passes twice it answers the offset in force
    * before the change. Read only beside `timeZone`: where either is absent,
-   * the device's own offset is read from `Date`.
+   * the device's own offset is read from `Date`. Read by the default
+   * components the `Journey` component draws, not by the hook.
    */
   zoneOffset?: (wallTime: string, timeZone: string) => number;
   /**
    * The origin a host-relative `src` or `href`, one opening on a single `/`,
    * is resolved against, such as `"https://library.example"`. Where it is
-   * absent such an image or link is not drawn.
+   * absent, or is not an `https:` URL, such an image or link is not drawn.
+   * Read by the default components the `Journey` component draws, not by the
+   * hook.
    */
   baseUrl?: string;
 }

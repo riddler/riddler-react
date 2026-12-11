@@ -23,7 +23,7 @@ import {
 } from "../core/journey.js";
 import type { JourneyTransport } from "../core/transport.js";
 import { createResponseStore, type ResponseStore } from "./responses.js";
-import type { ComponentMap, JourneyHandle, UseJourneyOptions } from "./types.js";
+import type { ComponentMap, JourneyHandle, Registry, UseJourneyOptions } from "./types.js";
 
 /**
  * Watches for the page or the app going to the background: calls `pause`
@@ -37,7 +37,7 @@ export interface JourneyInternals {
   readonly machine: JourneyMachine;
   readonly snapshot: JourneySnapshot;
   readonly store: ResponseStore;
-  readonly components: ComponentMap;
+  readonly components: Registry;
 }
 
 const internals = new WeakMap<JourneyHandle, JourneyInternals>();
@@ -103,10 +103,12 @@ export function internalsOf(handle: JourneyHandle): JourneyInternals | undefined
  * draw and takes the fallback, never one the core counts as drawn while
  * nothing draws it.
  */
-export function registry(defaults: ComponentMap, components?: ComponentMap): ComponentMap {
-  const merged: { [type: string]: ComponentMap[string] } = {};
+export function registry(defaults: Registry, components?: ComponentMap): Registry {
+  const merged: { [type: string]: Registry[string] } = {};
   for (const [type, component] of Object.entries({ ...defaults, ...components })) {
-    if (isComponent(component)) merged[type] = component;
+    // A component written for one type's element is handed only that type's
+    // elements (`ElementView`), so it is held as a component of any one's.
+    if (isComponent(component)) merged[type] = component as Registry[string];
   }
   return Object.freeze(merged);
 }
@@ -140,7 +142,7 @@ function following(latest: { readonly current: JourneyTransport }): JourneyTrans
 
 /** Builds a binding's `useJourney` over its default components. */
 export function createUseJourney(
-  defaults: ComponentMap,
+  defaults: Registry,
   background?: BackgroundWatch,
 ): (options: UseJourneyOptions) => JourneyHandle {
   return function useJourney(options: UseJourneyOptions): JourneyHandle {

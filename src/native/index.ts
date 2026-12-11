@@ -9,7 +9,7 @@
 //
 // Each binding re-exports the core's public names.
 
-import type { ComponentMap } from "../hooks/types.js";
+import type { Registry } from "../hooks/types.js";
 import { createUseJourney } from "../hooks/use-journey.js";
 
 export * from "../core/index.js";
@@ -26,7 +26,7 @@ export type {
  * is drawn only by a component the host registers, and is otherwise one the
  * client does not draw.
  */
-const defaults: ComponentMap = Object.freeze({});
+const defaults: Registry = Object.freeze({});
 
 /** Holds one Journey: starts or resumes it, draws its answer and answers the moves a host makes. */
 export const useJourney = createUseJourney(defaults);

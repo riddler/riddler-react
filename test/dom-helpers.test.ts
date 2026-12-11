@@ -16,6 +16,23 @@ describe("the URL rule", () => {
     );
   });
 
+  // Sabotage: resolving against a base of any scheme turns this red.
+  it("resolves a host-relative URL only against an https: baseUrl", () => {
+    expect(linkTarget("/rules", "HTTPS://library.example")).toBe("HTTPS://library.example/rules");
+    for (const base of [
+      "javascript://library.example",
+      "http://library.example",
+      "data://library.example",
+      "ftp://library.example",
+      "https://patron@library.example",
+      "https://library.example\t",
+      "https:library.example",
+    ]) {
+      expect(imageSource("/logo.svg", base), base).toBeNull();
+      expect(linkTarget("/rules", base), base).toBeNull();
+    }
+  });
+
   it("refuses what is not a non-empty string, and a scheme in another case is still that scheme", () => {
     expect(imageSource(undefined, "https://library.example")).toBeNull();
     expect(linkTarget(42, "https://library.example")).toBeNull();

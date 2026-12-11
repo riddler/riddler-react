@@ -10,7 +10,7 @@ import {
   Journey,
   type RiddlerElement,
 } from "@riddler/react";
-import { createElement, type ReactNode } from "react";
+import { Component, createElement, memo, type ReactNode } from "react";
 
 type TextElement = Extract<RiddlerElement, { type: "text" }>;
 
@@ -42,3 +42,33 @@ export const drawn = createElement(Journey, {
 const imageProps = {} as ElementProps<Extract<RiddlerElement, { type: "image" }>>;
 // @ts-expect-error: a default is drawn with its own element's props, not another type's
 export const refused = createElement(defaultComponents.text, imageProps);
+
+// A host registers a component of any kind React draws - a function, a
+// `memo` or a class - under the type it is written for, and a component
+// written for another type's element is refused there (`ComponentMap`).
+type ImageElement = Extract<RiddlerElement, { type: "image" }>;
+
+class ClassText extends Component<ElementProps<TextElement>> {
+  override render(): ReactNode {
+    return createElement("p", null, this.props.element.text);
+  }
+}
+const MemoText = memo((props: ElementProps<TextElement>) =>
+  createElement("p", null, props.element.text),
+);
+class ClassImage extends Component<ElementProps<ImageElement>> {
+  override render(): ReactNode {
+    return createElement("img", { alt: this.props.element.alt });
+  }
+}
+const MemoImage = memo((props: ElementProps<ImageElement>) =>
+  createElement("img", { alt: props.element.alt }),
+);
+
+export const byClass: ComponentMap = { text: ClassText };
+export const byMemo: ComponentMap = { text: MemoText };
+export const both: ComponentMap = { text: ClassText, image: MemoImage };
+// @ts-expect-error: a class written for an image is not a text's component
+export const classRefused: ComponentMap = { text: ClassImage };
+// @ts-expect-error: a memo written for an image is not a text's component
+export const memoRefused: ComponentMap = { text: MemoImage };

@@ -23,7 +23,12 @@ import type { JourneyElement } from "../src/core/elements.generated.js";
 import type { JourneyAnswer, JourneyPayload } from "../src/core/envelope.js";
 import type { JourneyTransport, Responses } from "../src/core/transport.js";
 import { ElementList, ElementView } from "../src/hooks/elements.js";
-import type { ElementProps, JourneyHandle, UseJourneyOptions } from "../src/hooks/types.js";
+import type {
+  ComponentMap,
+  ElementProps,
+  JourneyHandle,
+  UseJourneyOptions,
+} from "../src/hooks/types.js";
 import { createUseJourney, internalsOf, registry } from "../src/hooks/use-journey.js";
 import * as native from "../src/native/index.js";
 import * as dom from "../src/react/index.js";
@@ -147,14 +152,22 @@ beforeEach(() => {
 });
 
 /** A component that records its props and draws its children. */
-function recorder(name: string): ComponentType<ElementProps<never>> {
-  const Recorded = (props: ElementProps): ReactNode => {
+function recorder(name: string): (props: ElementProps) => ReactNode {
+  return (props: ElementProps): ReactNode => {
     const { key } = props.element as { key?: string };
     seen.set(key ?? name, props);
     drawnBy.set(key ?? name, name);
     return createElement("span", { "data-by": name }, props.children);
   };
-  return Recorded as unknown as ComponentType<ElementProps<never>>;
+}
+
+/**
+ * A map registering the branch picker, a host type this file does not add to
+ * `HostElements` (an augmentation would reach every test compiled with it);
+ * `test/host-types/branch-picker.ts` proves the typed path.
+ */
+function hostMap(name: string): ComponentMap {
+  return { branch_picker: recorder(name) } as unknown as ComponentMap;
 }
 
 /** riddler's twelve types, each drawn by a recorder: a stand-in for a binding's defaults. */
@@ -461,7 +474,7 @@ describe("useJourney", () => {
       transport: fake.transport,
       journey: "journey-3",
       sets: ["library.onboarding/1", "library.kinds/1"],
-      components: { branch_picker: recorder("host:branch_picker") },
+      components: hostMap("host:branch_picker"),
     });
     await fake.answer(branchScreen);
     await act(async () => {
@@ -511,7 +524,7 @@ describe("the registry", () => {
       {
         transport: fake.transport,
         journey: "journey-3",
-        components: { branch_picker: recorder("host:branch_picker") },
+        components: hostMap("host:branch_picker"),
       },
       true,
     );
@@ -571,7 +584,7 @@ describe("a replacement cannot drop the rules in the core and the hooks", () => 
       {
         transport: fake.transport,
         journey: "journey-3",
-        components: { button: Insistent as unknown as ComponentType<ElementProps<never>> },
+        components: { button: Insistent },
       },
       true,
     );
