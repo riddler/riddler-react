@@ -7,8 +7,11 @@
 // `answer` and a `findings` list - and each element's `type`, which must be a
 // string, at any depth of a `group` or a `row`. The rest of an element is
 // trusted to the server: the fields of an element of a known type are not
-// checked here. Each guard answers true or false and never throws, whatever
-// it is handed; nothing here compiles a schema or builds a function.
+// checked here, with one exception, the secret rule's (ADR-0001, Decision
+// 11): a `secret_question` carrying a `value`, at any depth, fails the guards,
+// so a secret the server should never have sent is never drawn. Each guard
+// answers true or false and never throws, whatever it is handed; nothing here
+// compiles a schema or builds a function.
 //
 // It is internal to the core: the entry point does not export it.
 
@@ -53,6 +56,24 @@ export function areElements(value: unknown): value is JourneyElement[] {
 }
 
 /**
+ * True when a `secret_question` in `elements`, at any depth of a `group` or a
+ * `row`, carries a `value`. A presented secret question carries `held` and
+ * never a value; `elements` has passed `areElements`.
+ */
+export function carriesSecretValue(elements: readonly JourneyElement[]): boolean {
+  for (const element of elements) {
+    if (element.type === "secret_question" && "value" in element) return true;
+    if (
+      containers.has(element.type) &&
+      carriesSecretValue((element as { elements: JourneyElement[] }).elements)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
  * Every element in `elements` whose type `draws` does not hold, at any depth
  * of a `group` or a `row` the client draws. An element is marked by itself,
  * the object the answer carries, since an element of an unknown type need
@@ -81,7 +102,7 @@ function isScreen(value: Record<string, unknown>): boolean {
   const { screen, elements, moves, progress, hash } = value;
   if (!isObject(screen) || typeof screen.key !== "string") return false;
   if (!isNullable(screen.title, "string")) return false;
-  if (!areElements(elements)) return false;
+  if (!areElements(elements) || carriesSecretValue(elements)) return false;
   if (!isObject(moves) || typeof moves.back !== "boolean") return false;
   if (!Array.isArray(moves.outcomes) || !moves.outcomes.every((o) => typeof o === "string")) {
     return false;

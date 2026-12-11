@@ -676,3 +676,35 @@ poll.
 - A device or simulator run, and the earliest React and React Native
   versions the package supports.
 - A subscription, an anonymous visitor, and an engine on the device.
+
+## Note, 2026-12-11: how the core holds the secret rule against a server and an adapter
+
+Two readings of Decision 11 in the core, taken 2026-12-11. Neither changes
+what a host passes or calls.
+
+- **A secret question presented with a value fails the guards.** Decision 10
+  trusts the server for the fields of an element of a known type; the secret
+  rule is the one exception. A `secret_question` carrying a `value`, at any
+  depth of a `group` or a `row`, fails the guards, and the Journey is
+  `failed` with a fixed message, as for any answer that fails them
+  (`carriesSecretValue` in `src/core/guards.ts`). The answer is refused
+  rather than drawn with the value removed: the presented answer's schema
+  already refuses it (the `secret_question` arm of `definitions.element`,
+  `"not": {"required": ["value"]}`), so a server that sends one is answering
+  outside the schema, and a client that quietly repaired the answer would
+  hide that.
+- **The error the core keeps is one it builds.** A transport's rejection is
+  never kept as the value it rejected with. A `JourneyError`, from this
+  package or another copy of it, is rebuilt from its `kind` and its message
+  alone, so a `cause` or any other field an adapter hung on it - the request
+  it sent, a response among it - is never in a snapshot; anything else is
+  replaced by a `transport` error with a fixed message, as before
+  (`rejected` in `createJourneyMachine`, `src/core/journey.ts`). The message
+  itself is the transport's, and `JourneyError`'s contract already says it
+  never carries a request's responses; every message of the built-in
+  transport is a sentence of its own, naming at most an HTTP status and an
+  error code (`graphqlTransport`).
+
+The draft's rule in Decision 11, that every secret question on the drawn
+screen is left out of a draft before the request is built, belongs to the
+draft itself (Decision 12), which the core does not send yet.
