@@ -450,6 +450,59 @@ describe("drafts asked for while one is in flight", () => {
     drafts[1]?.settle.resolve(details.answer);
     await Promise.all([first, held]);
   });
+
+  // A draft asked for in any microtask while the one in flight settles is
+  // either sent by that chain or starts a new one; none is lost, and none
+  // held is sent after a newer one.
+  for (let ticks = 0; ticks <= 8; ticks += 1) {
+    it(`asked for ${ticks} microtasks after the first settles is sent, and nothing stale after it`, async () => {
+      const { transport, drafts } = hostTransport();
+      const machine = await started(transport);
+      /** Answers every draft sent so far and lets the answers be drawn. */
+      const settleAll = async () => {
+        for (let round = 0; round < 4; round += 1) {
+          for (const draft of drafts) draft.settle.resolve(details.answer);
+          await flushed();
+        }
+      };
+      const sent = () => drafts.map((d) => d.request.draft.first_name);
+
+      void machine.draft({ first_name: "a" });
+      drafts[0]?.settle.resolve(details.answer);
+      for (let tick = 0; tick < ticks; tick += 1) await Promise.resolve();
+      void machine.draft({ first_name: "b" });
+      await settleAll();
+      expect(sent()).toEqual(["a", "b"]);
+
+      void machine.draft({ first_name: "c" });
+      await settleAll();
+      expect(sent()).toEqual(["a", "b", "c"]);
+    });
+
+    it(`held ${ticks} microtasks after the first settles is never sent after a newer draft`, async () => {
+      const { transport, drafts } = hostTransport();
+      const machine = await started(transport);
+      const settleAll = async () => {
+        for (let round = 0; round < 4; round += 1) {
+          for (const draft of drafts) draft.settle.resolve(details.answer);
+          await flushed();
+        }
+      };
+      const sent = () => drafts.map((d) => d.request.draft.first_name);
+
+      void machine.draft({ first_name: "a" });
+      drafts[0]?.settle.resolve(details.answer);
+      for (let tick = 0; tick < ticks; tick += 1) await Promise.resolve();
+      void machine.draft({ first_name: "b" });
+      await flushed();
+      void machine.draft({ first_name: "c" });
+      await settleAll();
+      // The newest draft is the last sent, and nothing is sent twice.
+      expect(sent()[sent().length - 1]).toBe("c");
+      expect(new Set(sent()).size).toBe(sent().length);
+      expect(machine.getSnapshot().pending).toBe(false);
+    });
+  }
 });
 
 describe("a move made while a draft is in flight", () => {
@@ -530,6 +583,29 @@ describe("a draft that fails", () => {
     void machine.draft({ first_name: "Rosa" });
     expect(drafts).toHaveLength(2);
     expect(drafts[1]?.request.journey).toBe("another-journey");
+  });
+
+  it("answered DRAFT_NOT_SUPPORTED by two Journeys keeps drafts off for both", async () => {
+    const { transport, drafts } = hostTransport();
+    const machine = await started(transport);
+    const refuse = async () => {
+      const drafted = machine.draft({ first_name: "R" });
+      drafts[drafts.length - 1]?.settle.reject(
+        new JourneyError("draft_not_supported", "the Journey takes no draft"),
+      );
+      await drafted;
+    };
+    await refuse();
+    await machine.resume("another-journey");
+    await refuse();
+    expect(drafts).toHaveLength(2);
+
+    // Back to the first Journey, then the second: off for each.
+    await machine.resume(journey);
+    void machine.draft({ first_name: "Rosa" });
+    await machine.resume("another-journey");
+    void machine.draft({ first_name: "Rosa" });
+    expect(drafts).toHaveLength(2);
   });
 
   it("answered DRAFT_NOT_SUPPORTED by the built-in transport turns drafts off", async () => {
