@@ -4,13 +4,11 @@
 // binding's `Journey` and the React Native binding's alike (`react-native`
 // aliased to react-native-web), asserting the same observable facts of
 // each: what is drawn, the roles, which controls are disabled, the notice of
-// a blocked screen, Back, progress and where findings go.
+// a blocked screen, Back, progress, where findings go, each question's label
+// and what each text field shows.
 //
-// The two bindings do not yet draw the same types: the React Native binding
-// draws no question type yet. A row whose screen holds a question is marked
-// as such, and for it the React Native side is expected to take the fallback
-// - the question not drawn, the notice shown, every button disabled, Back
-// kept - while the facts of the display elements stay the same on both.
+// The two bindings draw the same types, the four question types included, so
+// no row takes the fallback on one binding and not on the other.
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -21,6 +19,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { JourneyElement } from "../src/core/elements.generated.js";
 import type { JourneyAnswer, JourneyFinding, JourneyPayload } from "../src/core/envelope.js";
 import type { JourneyTransport } from "../src/core/transport.js";
+import { wallFor } from "../src/hooks/datetime.js";
 import * as native from "../src/native/index.js";
 import * as dom from "../src/react/index.js";
 import { answerOf, fixturesDir, type Screen, settled, transportFor } from "./native-helpers.js";
@@ -154,7 +153,51 @@ function expected(file: string, answer: JourneyAnswer, binding: Binding) {
       .map((element) => field(element, "label") as string),
     buttons,
     progress: answer.progress !== null,
+    fields: shownIn(all, binding.name === "React DOM"),
   };
+}
+
+/** A text question the DOM binding draws as a range input: a numeric slider with both bounds. */
+function drawnAsRange(element: JourneyElement): boolean {
+  const format = field(element, "format");
+  return (
+    field(element, "style") === "slider" &&
+    (format === "integer" || format === "number") &&
+    typeof field(element, "min") === "number" &&
+    typeof field(element, "max") === "number"
+  );
+}
+
+/**
+ * What each text field on a screen is expected to show, sorted: a text
+ * question's presented value as text, a datetime's as the wall time it is in
+ * the device's zone, and a secret question's nothing.
+ */
+function shownIn(all: readonly JourneyElement[], ranges: boolean): string[] {
+  const shown: string[] = [];
+  for (const element of all) {
+    if (element.type === "secret_question") shown.push("");
+    if (element.type !== "text_question") continue;
+    if (ranges && drawnAsRange(element)) continue;
+    const value = field(element, "value");
+    const text = typeof value === "string" || typeof value === "number" ? String(value) : "";
+    shown.push(field(element, "format") === "datetime" ? (wallFor(value, null) ?? "") : text);
+  }
+  return shown.sort();
+}
+
+/**
+ * What each text field drawn in `root` shows, sorted: an input other than a
+ * checkbox, a radio or a range, or a textarea. A slider is a range input on
+ * the DOM, which shows the middle of its bounds where nothing is presented,
+ * and a text field on React Native; it is left out of the DOM's fields and
+ * its question's facts are the rest of the row's.
+ */
+function fieldValues(root: HTMLElement): string[] {
+  const fields = root.querySelectorAll(
+    "input:not([type='checkbox']):not([type='radio']):not([type='range']), textarea",
+  );
+  return Array.from(fields, (node) => (node as HTMLInputElement).value).sort();
 }
 
 async function draw(binding: Binding, answer: JourneyAnswer, payload?: JourneyPayload) {
@@ -203,15 +246,14 @@ describe("the shared table", () => {
     expect(Object.keys(expectedLinks).sort()).toEqual(holding);
   });
 
-  for (const { file, answer } of rows) {
-    const holdsQuestion =
-      answer.__typename === "JourneyScreen" &&
-      walk(answer.elements).some((element) => questionTypes.has(element.type));
-    const label = holdsQuestion
-      ? `${file} (holds a question: the React Native side takes the fallback until it draws questions)`
-      : file;
+  it("draws the same types on both bindings", () => {
+    const [domBinding, nativeBinding] = bindings;
+    expect([...(nativeBinding?.draws ?? [])].sort()).toEqual([...(domBinding?.draws ?? [])].sort());
+    for (const type of questionTypes) expect(nativeBinding?.draws.has(type), type).toBe(true);
+  });
 
-    describe(label, () => {
+  for (const { file, answer } of rows) {
+    describe(file, () => {
       for (const binding of bindings) {
         it(`is drawn by ${binding.name} as the table expects`, async () => {
           const { root } = await draw(binding, answer);
@@ -220,7 +262,6 @@ describe("the shared table", () => {
             expect(root.textContent).toBe(want.text);
             return;
           }
-          if (holdsQuestion && binding.name === "React Native") expect(want.blocked).toBe(true);
           const text = root.textContent ?? "";
           const headings = Array.from(
             root.querySelectorAll('[role="heading"], h1, h2, h3, h4, h5, h6'),
@@ -235,9 +276,8 @@ describe("the shared table", () => {
           );
           expect(binding.leads(links)).toEqual((want.links ?? []).map((link) => link.href));
           expect(binding.images(root)).toBe(want.images);
-          for (const question of want.questions ?? []) {
-            if (binding.draws.has("text_question")) expect(text).toContain(question);
-          }
+          for (const question of want.questions ?? []) expect(text).toContain(question);
+          expect(fieldValues(root)).toEqual(want.fields);
           const buttons = Array.from(root.querySelectorAll('button, [role="button"]'));
           expect(
             buttons.map((node) => ({ name: node.textContent, disabled: disabled(node) })),
@@ -297,13 +337,9 @@ describe("findings in the shared table", () => {
       const recordedTexts = recorded.findings.map((one) => one.authorMessage ?? one.message);
       expect(where.beside).toContain("Check this heading.");
       expect(where.alerts).toContain("The screen fails a check.");
-      if (binding.draws.has("text_question")) {
-        // The recorded findings name a question this binding draws.
-        for (const text of recordedTexts) expect(where.beside).toContain(text);
-      } else {
-        // A question this binding does not draw yet keeps its findings with the screen's.
-        for (const text of recordedTexts) expect(where.alerts).toContain(text);
-      }
+      // The recorded findings name a question both bindings draw.
+      for (const text of recordedTexts) expect(where.beside).toContain(text);
+      expect(recordedTexts.length).toBeGreaterThan(0);
       cleanup();
     }
   });

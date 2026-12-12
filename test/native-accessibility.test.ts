@@ -34,7 +34,9 @@ vi.mock("react-native", async (importOriginal) => {
     ...original,
     Image: wrap("Image"),
     Pressable: wrap("Pressable"),
+    Switch: wrap("Switch"),
     Text: wrap("Text"),
+    TextInput: wrap("TextInput"),
     View: wrap("View"),
   };
 });
@@ -123,5 +125,198 @@ describe("the React Native defaults' accessibility props", () => {
     });
     await settled();
     expect(fake.of("submit")).toHaveLength(1);
+  });
+});
+
+/** The props of the last `primitive` drawn. */
+function lastOf(primitive: string): Record<string, unknown> | undefined {
+  return drawn.filter((entry) => entry.primitive === primitive).at(-1)?.props;
+}
+
+describe("the React Native question defaults' accessibility props", () => {
+  const options = [
+    { label: "Standard card", value: "standard" },
+    { label: "Student card", value: "student", description: "For patrons in full-time education" },
+  ];
+
+  // Sabotage: a format mapped onto the wrong keyboard turns this red.
+  it("give a text question the keyboard its format asks for", async () => {
+    const cases: [string | undefined, Record<string, unknown>][] = [
+      ["email", { keyboardType: "email-address", inputMode: "email" }],
+      ["phone", { keyboardType: "phone-pad", inputMode: "tel" }],
+      ["integer", { keyboardType: "numeric", inputMode: undefined }],
+      ["number", { keyboardType: "numeric", inputMode: undefined }],
+      ["pattern", { keyboardType: undefined, inputMode: undefined }],
+      ["date", { keyboardType: undefined, inputMode: undefined }],
+      ["time", { keyboardType: undefined, inputMode: undefined }],
+      ["datetime", { keyboardType: undefined, inputMode: undefined }],
+      [undefined, { keyboardType: undefined, inputMode: undefined }],
+    ];
+    for (const [format, keyboard] of cases) {
+      await draw(
+        screenWith([{ type: "text_question", key: "q", label: "Answer", format, style: "slider" }]),
+      );
+      const input = lastOf("TextInput");
+      expect(
+        { keyboardType: input?.keyboardType, inputMode: input?.inputMode },
+        String(format),
+      ).toEqual(keyboard);
+      expect(input?.multiline, String(format)).toBeUndefined();
+      cleanup();
+      drawn.length = 0;
+    }
+  });
+
+  it("give the numeric formats the keyboard of numbers and punctuation on iOS", async () => {
+    const { Platform } = await import("react-native");
+    const before = Platform.OS;
+    (Platform as { OS: string }).OS = "ios";
+    try {
+      for (const format of ["integer", "number"]) {
+        await draw(screenWith([{ type: "text_question", key: "q", label: "Answer", format }]));
+        expect(lastOf("TextInput")?.keyboardType, format).toBe("numbers-and-punctuation");
+        expect(lastOf("TextInput")?.inputMode, format).toBeUndefined();
+        cleanup();
+      }
+    } finally {
+      (Platform as { OS: string }).OS = before;
+    }
+  });
+
+  it("give a question's View a row element's weight as flex", async () => {
+    await draw(
+      screenWith([
+        {
+          type: "row",
+          key: "r",
+          elements: [{ type: "boolean_question", key: "rules", label: "I agree", weight: 2 }],
+        },
+      ]),
+    );
+    const views = drawn.filter((entry) => entry.primitive === "View");
+    expect(views.some((entry) => (entry.props.style as { flex?: unknown })?.flex === 2)).toBe(true);
+  });
+
+  it("name a text question's input by its accessible label, else its label, with its description as the hint", async () => {
+    await draw(
+      screenWith([
+        {
+          type: "text_question",
+          key: "q",
+          label: "First name",
+          accessible_label: "Your first name",
+          accessible_description: "As on your card",
+          style: "multiline",
+        },
+      ]),
+    );
+    expect(lastOf("TextInput")).toMatchObject({
+      accessibilityLabel: "Your first name",
+      accessibilityHint: "As on your card",
+      multiline: true,
+    });
+  });
+
+  it("give a secret question's input secureTextEntry, with autocorrect and autocapitalize off", async () => {
+    await draw(
+      screenWith([{ type: "secret_question", key: "pin", label: "Choose a PIN", held: false }]),
+    );
+    expect(lastOf("TextInput")).toMatchObject({
+      secureTextEntry: true,
+      autoCorrect: false,
+      autoCapitalize: "none",
+      autoComplete: "off",
+      accessibilityLabel: "Choose a PIN",
+      value: "",
+    });
+    cleanup();
+    await draw(
+      screenWith([
+        {
+          type: "secret_question",
+          key: "pin",
+          label: "Choose a PIN",
+          held: false,
+          accessible_label: "Library PIN",
+        },
+      ]),
+    );
+    expect(lastOf("TextInput")?.accessibilityLabel).toBe("Library PIN");
+  });
+
+  // Sabotage: a radio's accessibilityState left without checked turns this red.
+  it("give a single choice a radio group of radios, the chosen one checked", async () => {
+    await draw(
+      screenWith([
+        {
+          type: "choice_question",
+          key: "card",
+          label: "Which card?",
+          select: "one",
+          answer_options: options,
+          value: "student",
+          accessible_label: "Card",
+        },
+      ]),
+    );
+    expect(lastWithRole("radiogroup")?.accessibilityLabel).toBe("Card");
+    const radios = drawn.filter((entry) => entry.props.accessibilityRole === "radio");
+    expect(radios.at(-2)?.props).toMatchObject({
+      accessibilityLabel: "Standard card",
+      accessibilityState: { checked: false },
+    });
+    expect(radios.at(-1)?.props).toMatchObject({
+      accessibilityLabel: "Student card",
+      accessibilityHint: "For patrons in full-time education",
+      accessibilityState: { checked: true },
+    });
+  });
+
+  it("give a multiple choice a checkbox per option, the ticked ones checked, and no radio group", async () => {
+    await draw(
+      screenWith([
+        {
+          type: "choice_question",
+          key: "card",
+          label: "Which cards?",
+          select: "many",
+          answer_options: options,
+          value: ["standard"],
+        },
+      ]),
+    );
+    expect(lastWithRole("radiogroup")).toBeUndefined();
+    expect(drawn.some((entry) => entry.props.accessibilityLabel === "Which cards?")).toBe(true);
+    const boxes = drawn.filter((entry) => entry.props.accessibilityRole === "checkbox");
+    expect(boxes.at(-2)?.props.accessibilityState).toEqual({ checked: true });
+    expect(boxes.at(-1)?.props.accessibilityState).toEqual({ checked: false });
+    fireEvent.click(screen.getByText("Student card"));
+    const after = drawn.filter((entry) => entry.props.accessibilityRole === "checkbox");
+    expect(after.at(-1)?.props.accessibilityState).toEqual({ checked: true });
+  });
+
+  it("give a boolean question's Switch an accessibilityLabel", async () => {
+    await draw(
+      screenWith([
+        {
+          type: "boolean_question",
+          key: "rules",
+          label: "I agree to the lending rules",
+          accessible_description: "The rules are at the desk",
+        },
+      ]),
+    );
+    expect(lastOf("Switch")).toMatchObject({
+      accessibilityLabel: "I agree to the lending rules",
+      accessibilityHint: "The rules are at the desk",
+      value: false,
+    });
+    cleanup();
+    await draw(
+      screenWith([
+        { type: "boolean_question", key: "rules", label: "I agree", accessible_label: "Rules" },
+      ]),
+    );
+    expect(lastOf("Switch")?.accessibilityLabel).toBe("Rules");
   });
 });

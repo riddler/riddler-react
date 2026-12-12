@@ -18,23 +18,36 @@
 // outcome the screen does not offer - draws that element's findings alone.
 //
 // A link is followed through `Linking`, and only to a URL the shared rule
-// draws (`linkTarget`). The question types are not drawn here yet: an
-// element of one of them is one this binding does not draw, and its screen
-// takes the fallback.
+// draws (`linkTarget`).
+//
+// A question is its label as a `Text`, its control, its findings and its
+// help, in one `View`. The control is named by the question's
+// `accessible_label`, else its label, since React Native ties no `Text` to
+// an input. A text question and a secret question are a `TextInput`, a
+// boolean question a `Switch`, and a choice question a `Pressable` per
+// option with the role `radio`, or `checkbox` under `select: "many"`. A
+// date, a time and a datetime are typed as text in riddler's format; a
+// datetime is shown and sent in the zone `datetime.ts` reads. A question is
+// never disabled: on a blocked screen only a submit is.
+//
+// A secret question's input is filled from that question's own hook alone,
+// never from the element the server presented, and is empty again after a
+// submit, taken or refused, because the hook clears it. Nothing here logs.
 //
 // A default is a function of its own element's `ElementProps`, so a host
 // reads one back out of `defaultComponents` and wraps it with no cast.
 
 import { createElement, type ReactElement, type ReactNode, useContext } from "react";
-import { Image, Linking, Pressable, Text, View } from "react-native";
+import { Image, Linking, Platform, Pressable, Switch, Text, TextInput, View } from "react-native";
 import type { RiddlerElement } from "../core/elements.generated.js";
 import type { JourneyFinding } from "../core/envelope.js";
+import { instantFor, wallFor } from "../hooks/datetime.js";
 import { DrawingContext } from "../hooks/drawing.js";
 import { findingText, present } from "../hooks/screen.js";
-import type { ElementProps, RiddlerElementOf } from "../hooks/types.js";
+import type { ElementProps, RiddlerComponents, RiddlerElementOf } from "../hooks/types.js";
 import { imageSource, linkTarget } from "../hooks/urls.js";
 
-type Props<T extends keyof typeof defaultComponents> = ElementProps<RiddlerElementOf<T>>;
+type Props<T extends keyof RiddlerComponents> = ElementProps<RiddlerElementOf<T>>;
 
 /** A primitive drawn with `props`, every `undefined` or `null` prop left off. */
 function el(type: unknown, props: Record<string, unknown>, ...children: ReactNode[]): ReactElement {
@@ -165,6 +178,172 @@ function DefaultLink(props: Props<"link">): ReactNode {
   );
 }
 
+/** The value a field shows: text or a number as text, else empty. */
+function shown(value: unknown): string {
+  return typeof value === "string" || typeof value === "number" ? String(value) : "";
+}
+
+/** What names a question's control: its `accessible_label`, else its label. */
+function controlName(element: { accessible_label?: unknown; label?: unknown }): string | undefined {
+  return present(element.accessible_label) ?? present(element.label) ?? undefined;
+}
+
+/**
+ * A question laid out: its label, its control, its findings beside it, what
+ * `after` holds, and its help, in one `View` that takes the element's weight.
+ */
+function question(
+  element: { label?: unknown; help?: unknown; weight?: unknown },
+  findings: readonly JourneyFinding[],
+  control: ReactNode,
+  after: ReactNode = null,
+): ReactElement {
+  const label = typeof element.label === "string" ? element.label : null;
+  const help = present(element.help);
+  return el(
+    View,
+    { style: weighted(element) },
+    label === null ? null : el(Text, {}, label),
+    control,
+    ...findingList(findings),
+    after,
+    help === null ? null : el(Text, {}, help),
+  );
+}
+
+/**
+ * The keyboard a text question's format asks for. The numeric formats take
+ * `keyboardType` alone, since `inputMode` wins over it: on iOS every number
+ * pad, `numeric` included, has no minus sign, so there they take the keyboard
+ * of numbers and punctuation, and elsewhere `numeric`, which has one. Any
+ * other format takes the default keyboard.
+ */
+function keyboardOf(format: unknown): { keyboardType?: string; inputMode?: string } {
+  switch (format) {
+    case "email":
+      return { keyboardType: "email-address", inputMode: "email" };
+    case "phone":
+      return { keyboardType: "phone-pad", inputMode: "tel" };
+    case "integer":
+    case "number":
+      return { keyboardType: Platform.OS === "ios" ? "numbers-and-punctuation" : "numeric" };
+    default:
+      return {};
+  }
+}
+
+function DefaultTextQuestion(props: Props<"text_question">): ReactNode {
+  const { zone } = useContext(DrawingContext);
+  const { element, findings, value, setValue } = props;
+  const { format, style } = element;
+  const multiline = style === "multiline" && (format === undefined || format === "pattern");
+  // A datetime is shown as the wall time it is in the zone, and a wall time
+  // typed whole is sent as the instant it is there; text that is not yet one
+  // is shown and sent as typed.
+  const datetime = format === "datetime";
+  const drawn = datetime ? (wallFor(value, zone) ?? shown(value)) : shown(value);
+  return question(
+    element,
+    findings,
+    el(TextInput, {
+      value: drawn,
+      placeholder: present(element.placeholder),
+      multiline: multiline ? true : undefined,
+      ...keyboardOf(format),
+      accessibilityLabel: controlName(element),
+      accessibilityHint: present(element.accessible_description),
+      onChangeText: (text: string) =>
+        setValue(datetime && text !== "" ? instantFor(text, zone) : text),
+    }),
+  );
+}
+
+function DefaultChoiceQuestion(props: Props<"choice_question">): ReactNode {
+  const { element, findings, value, setValue } = props;
+  const many = element.select === "many";
+  const options = Array.isArray(element.answer_options) ? element.answer_options : [];
+  const chosen: readonly string[] = many
+    ? Array.isArray(value)
+      ? value.filter((v): v is string => typeof v === "string")
+      : []
+    : typeof value === "string"
+      ? [value]
+      : [];
+  const pick = (optionValue: string) => {
+    if (!many) {
+      setValue(optionValue);
+      return;
+    }
+    const on = !chosen.includes(optionValue);
+    const rest = chosen.filter((v) => v !== optionValue);
+    setValue(on ? [...rest, optionValue] : rest);
+  };
+  return question(
+    element,
+    findings,
+    el(
+      View,
+      {
+        accessibilityRole: many ? undefined : "radiogroup",
+        accessibilityLabel: controlName(element),
+        accessibilityHint: present(element.accessible_description),
+      },
+      ...options.map((option, index) => {
+        const description = present(option.description);
+        return el(
+          Pressable,
+          {
+            key: `option-${index + 1}`,
+            accessibilityRole: many ? "checkbox" : "radio",
+            accessibilityLabel: option.label,
+            accessibilityHint: description,
+            accessibilityState: { checked: chosen.includes(option.value) },
+            onPress: () => pick(option.value),
+          },
+          el(Text, {}, option.label),
+          description === null ? null : el(Text, {}, description),
+        );
+      }),
+    ),
+  );
+}
+
+function DefaultBooleanQuestion(props: Props<"boolean_question">): ReactNode {
+  const { element, findings, value, setValue } = props;
+  return question(
+    element,
+    findings,
+    el(Switch, {
+      value: value === true,
+      accessibilityLabel: controlName(element),
+      accessibilityHint: present(element.accessible_description),
+      onValueChange: (on: boolean) => setValue(on),
+    }),
+  );
+}
+
+function DefaultSecretQuestion(props: Props<"secret_question">): ReactNode {
+  const { heldText } = useContext(DrawingContext);
+  const { element, findings, value, setValue } = props;
+  return question(
+    element,
+    findings,
+    el(TextInput, {
+      // What the visitor typed, held by this question's own hook; the
+      // element the server presented is never read for it.
+      value: typeof value === "string" ? value : "",
+      secureTextEntry: true,
+      autoCorrect: false,
+      autoCapitalize: "none",
+      autoComplete: "off",
+      accessibilityLabel: controlName(element),
+      accessibilityHint: present(element.accessible_description),
+      onChangeText: (text: string) => setValue(text),
+    }),
+    element.held === true ? el(Text, {}, heldText) : null,
+  );
+}
+
 function DefaultButton(props: Props<"button">): ReactNode {
   const { outcomes } = useContext(DrawingContext);
   const { element, findings, blocked, press } = props;
@@ -232,15 +411,14 @@ function DefaultRow(props: Props<"row">): ReactNode {
 }
 
 /**
- * The components this binding draws riddler's element types with: every
- * type but the questions, which are not drawn here yet. Each is a function
- * of its own element's `ElementProps`, so a host reads one back out,
- * `defaultComponents.text` say, and draws or wraps it with no cast;
- * `components` passed to `useJourney` or `Journey` are merged over them, and
- * any of them may be replaced.
+ * The components this binding draws riddler's twelve element types with.
+ * Each is a function of its own element's `ElementProps`, so a host reads
+ * one back out, `defaultComponents.text` say, and draws or wraps it with no
+ * cast; `components` passed to `useJourney` or `Journey` are merged over
+ * them, and any of them may be replaced.
  */
 export const defaultComponents: {
-  readonly [T in "heading" | "text" | "image" | "divider" | "link" | "button" | "group" | "row"]: (
+  readonly [T in RiddlerElement["type"]]: (
     props: ElementProps<Extract<RiddlerElement, { type: T }>>,
   ) => ReactNode;
 } = Object.freeze({
@@ -249,6 +427,10 @@ export const defaultComponents: {
   image: DefaultImage,
   divider: DefaultDivider,
   link: DefaultLink,
+  text_question: DefaultTextQuestion,
+  choice_question: DefaultChoiceQuestion,
+  boolean_question: DefaultBooleanQuestion,
+  secret_question: DefaultSecretQuestion,
   button: DefaultButton,
   group: DefaultGroup,
   row: DefaultRow,
