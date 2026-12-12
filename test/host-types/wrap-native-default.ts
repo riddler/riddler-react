@@ -57,6 +57,17 @@ const MemoImage = memo((props: ElementProps<ImageElement>) =>
 // @ts-expect-error: a memo written for an image is not a text's component
 export const memoRefused: ComponentMap = { text: MemoImage };
 
-// The question types are not among the React Native defaults yet.
-// @ts-expect-error: no text_question default in this binding
-export const noQuestion = defaultComponents.text_question;
+// The question types are among the React Native defaults, each a function of
+// its own element's props.
+type SecretElement = Extract<RiddlerElement, { type: "secret_question" }>;
+const Secret = (props: ElementProps<SecretElement>): ReactNode =>
+  createElement(View, null, createElement(defaultComponents.secret_question, props));
+export const questions: ComponentMap = {
+  text_question: defaultComponents.text_question,
+  choice_question: defaultComponents.choice_question,
+  boolean_question: defaultComponents.boolean_question,
+  secret_question: Secret,
+};
+const textProps = {} as ElementProps<TextElement>;
+// @ts-expect-error: a secret question's default is not drawn with a text's props
+export const secretRefused = createElement(defaultComponents.secret_question, textProps);

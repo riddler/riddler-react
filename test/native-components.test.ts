@@ -66,16 +66,9 @@ describe("both entry points", () => {
   it("export defaultComponents and Journey under the same names", () => {
     expect(typeof native.Journey).toBe("function");
     expect(native.Journey).not.toBe(dom.Journey);
-    expect(Object.keys(native.defaultComponents).sort()).toEqual([
-      "button",
-      "divider",
-      "group",
-      "heading",
-      "image",
-      "link",
-      "row",
-      "text",
-    ]);
+    expect(Object.keys(native.defaultComponents).sort()).toEqual(
+      Object.keys(dom.defaultComponents).sort(),
+    );
     expect(Object.isFrozen(native.defaultComponents)).toBe(true);
   });
 });
@@ -516,14 +509,16 @@ describe("the registry", () => {
     expect(screen.queryByRole("link")).toBeNull();
   });
 
-  it("takes the fallback for a question type, which this binding does not draw yet", async () => {
+  it("takes the fallback for a type it does not draw, and draws a question beside it", async () => {
     const fake = await draw(
       screenWith([
         { type: "text_question", key: "given_name", label: "Given name" },
+        { type: "branch_picker", key: "home_branch", label: "Home branch" },
         continueButton,
       ]),
     );
-    expect(screen.queryByText("Given name")).toBeNull();
+    expect(screen.getByText("Given name")).toBeTruthy();
+    expect(screen.queryByText("Home branch")).toBeNull();
     expect(screen.getByRole("button").getAttribute("aria-disabled")).toBe("true");
     expect(fake.of("read")[0]?.request.supports).toEqual(["riddler.screens/2"]);
   });

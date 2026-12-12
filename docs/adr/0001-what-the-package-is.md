@@ -882,6 +882,68 @@ Each default is a function of its own element's `ElementProps`, so a host
 reads one back out and wraps it with no cast, as the DOM binding's
 (`test/host-types/wrap-native-default.ts`).
 
+**Added 2026-12-11: the question types.** `defaultComponents` from
+`@riddler/react/native` now also carries `text_question`, `choice_question`,
+`boolean_question` and `secret_question`, so it is keyed by riddler's twelve
+types, as the DOM binding's is. The sentence above that the question types
+are not among them, and that Decision 7 applies to a screen holding one, held
+until this addition and no longer does. This is this record's own reading,
+taken the same day; the record stays `proposed`. Each question is drawn as
+its label in a `Text`, its control, the findings that name it beside it, and
+its `help` in a `Text`, in one `View` that takes the element's weight. React
+Native ties no `Text` to an input, so a control's `accessibilityLabel` is the
+question's `accessible_label`, else its `label`, and its `accessibilityHint`
+the `accessible_description`. A question is never disabled: on a blocked
+screen only a submit is, as on the DOM. Nothing is styled, by Decision 6.
+
+| Type | Drawn with |
+|---|---|
+| `text_question` | a `TextInput`, `multiline` under the `multiline` style where the format is absent or `pattern` |
+| `choice_question` | a `Pressable` per option with the role `radio` inside a `View` with the role `radiogroup`, or the role `checkbox` and no group role under `select: "many"`; each carries `accessibilityState.checked`, its label and the option's `description` |
+| `boolean_question` | a `Switch` |
+| `secret_question` | a `TextInput` with `secureTextEntry`, `autoCorrect` false, `autoCapitalize` `"none"` and `autoComplete` `"off"` |
+
+A text question's keyboard comes from its format alone (`keyboardOf` in
+`src/native/components.ts`):
+
+| Format | `keyboardType` | `inputMode` |
+|---|---|---|
+| `email` | `email-address` | `email` |
+| `phone` | `phone-pad` | `tel` |
+| `integer`, `number` | `numbers-and-punctuation` on iOS, `numeric` elsewhere | not set |
+| `pattern`, `date`, `time`, `datetime`, none | not set: the default keyboard | not set |
+
+`inputMode` wins over `keyboardType` on a device, so the numeric formats set
+`keyboardType` alone. On iOS every number pad has no minus sign, `numeric`
+included (React Native draws it as the decimal pad), so there the numeric
+formats take the keyboard of numbers and punctuation, read from `Platform`,
+and a negative response stays typeable; elsewhere they take `numeric`.
+
+React Native's core has no slider, no stepper and no date or time picker, and
+the package takes no dependency for one. So the `slider` and `stepper` styles
+draw the same `TextInput` with the format's keyboard; a `date`, a `time` and
+a `datetime` are typed as text in riddler's format; and a native picker is
+the host's replacement component (Decision 8). A datetime is shown as the
+wall time it is in the zone and a wall time typed whole is sent as the
+instant it is there, by the shared rule of Decision 15 and the Note of
+2026-12-11 on the DOM components (`wallFor` and `instantFor` in
+`src/hooks/datetime.ts`); text that is not yet a wall time is shown and sent
+as typed. A `TextInput` has no `min`, `max`, `step` or `required`, so none of
+them is drawn on React Native; riddler checks a response on the server, and
+its findings come back by `elementKey`.
+
+A choice question's `chips`, `dropdown` and `list` styles and its
+`searchable` hint are drawn as the same plain list of options: Decision 6
+styles nothing else on React Native, the core has no picker, and filtering
+the options would need visitor-facing text no ruling gives. A host that wants
+any of them replaces the default.
+
+A secret question's `TextInput` is filled from that question's own hook
+alone, never from the element the server presented, and is empty again after
+a submit the transport was called for, taken or refused, because the hook
+clears it (Decision 11). Where the question is presented with `held` true,
+`heldText` is drawn after its findings (`defaultComponents`).
+
 **The `Journey` component's props.** The React Native `Journey` takes the
 hook's options and four of the DOM `Journey`'s props, with the same defaults:
 `unknownText`, `backLabel`, `progressLabel` and `heldText`. It takes no
