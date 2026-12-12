@@ -1,12 +1,13 @@
 {
   "extends": "../../tsconfig.json",
   "compilerOptions": {
+    "jsx": "react-jsx",
     "paths": {
       "@riddler/react": ["../../src/react/index.ts"],
       "@riddler/react/native": ["../../src/native/index.ts"],
       "@riddler/react/core": ["../../src/core/index.ts"]
     }
   },
-  "include": ["*.ts"],
+  "include": ["*.ts", "guides/*.ts", "guides/*.tsx"],
   "exclude": []
 }

@@ -8,4 +8,4 @@
 
 ### Changed
 
-- `ComponentMap` is typed per element type: each of riddler's types, and each type a host adds to `HostElements`, takes a function, `memo` or class component written for its own element and refuses one written for another type's. A host's own type is registered once it is added to `HostElements`.
+- `ComponentMap` is typed per element type: each of riddler's types, and each type a host adds to `HostElements`, takes a function, `memo` or class component written for its own element and refuses one written for another type's. A `ComponentMap` literal naming a type that neither riddler's types nor `HostElements` hold does not compile, and one that leaves a type `undefined` does not compile under `exactOptionalPropertyTypes`; at run time the registry draws a component under any type a host passes.
