@@ -1,6 +1,6 @@
 {
   "name": "@riddler/react",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "The React presentation layer for Riddler elements: a React DOM binding, a React Native binding and a headless core.",
   "license": "MIT",
   "type": "module",
