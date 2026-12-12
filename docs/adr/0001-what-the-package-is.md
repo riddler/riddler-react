@@ -951,3 +951,22 @@ hook's options and four of the DOM `Journey`'s props, with the same defaults:
 Native beyond a `row`'s layout and a row's element's weight, so there is no
 class for the prop to add and no other style for a host to reach through it;
 a host that wants its own look replaces or wraps the defaults.
+
+## Note, 2026-12-11: what `HostElements` decides, and a type left `undefined`
+
+Two sentences of the Note of 2026-12-11 on the DOM components are read more
+exactly here. Neither changes what a host passes or calls, and the record
+stays `proposed`. This is this record's own reading, taken the same day.
+
+- "a host's own type is registered once the host has added it to
+  `HostElements`": what `HostElements` decides is whether a `ComponentMap`
+  literal naming the type compiles. A literal naming a type that neither
+  riddler's union nor `HostElements` holds is refused at compile time; at
+  run time the registry draws a component under any type a host passes,
+  augmented or not (`registry` in `src/hooks/use-journey.ts`, read at
+  `678fe25`; `test/host-types/guides/support-map-refusals.ts`).
+- "a type left `undefined` in a host's map takes the fallback rather than
+  counting as drawn": a `ComponentMap` literal that leaves a type
+  `undefined` is refused at compile time under `exactOptionalPropertyTypes`,
+  so that run-time guard is for a JavaScript host and for a host compiled
+  without that flag (the same two anchors).
