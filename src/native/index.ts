@@ -6,7 +6,7 @@
 // waiting Journey's polls while the app is in the background. It is one of
 // the two binding folders, so it may import `react` and `react-native`; the
 // headless core under `src/core` may not. Nothing is styled but a `row`'s
-// layout and a row's element's weight.
+// layout, a row's element's weight, an `image`'s size and a `divider`'s line.
 //
 // Each binding re-exports the core's public names.
 

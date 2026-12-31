@@ -1,15 +1,18 @@
-// The React Native binding's default components: one unstyled component per
-// riddler element type it draws (ADR-0001, Decisions 6 and 8, and the Note
-// of 2026-12-11 on the DOM components).
+// The React Native binding's default components: one component per riddler
+// element type it draws (ADR-0001, Decisions 6 and 8, and the Notes of
+// 2026-12-11 on the DOM components and of 2026-12-31 on what the image and
+// divider draw).
 //
 // Each draws React Native's own primitives - `Text`, `Image`, `View` and
 // `Pressable` - with `accessibilityRole`, `accessibilityLabel` and
 // `accessibilityState` where the element calls for them. An
 // `accessible_label` is the `accessibilityLabel` of what a visitor reaches,
-// an `accessible_description` its `accessibilityHint`. Nothing is styled but
-// a `row`, which lays its elements out side by side with its `align` and
-// `justify`, and a row's element, which takes its `weight` as `flex`: React
-// Native has no stylesheet to leave that to.
+// an `accessible_description` its `accessibilityHint`. React Native has no
+// stylesheet to leave a look to, so four things are styled, and nothing
+// else: a `row` lays its elements out side by side with its `align` and
+// `justify`; a row's element takes its `weight` as `flex`; an `image` takes
+// the size its `size` names; and a `divider` is a hairline. Without a size
+// of its own an image or a divider would draw at zero size.
 //
 // The findings that name an element are drawn beside it, inside one `View`
 // with it; a finding shows its `authorMessage` where it has one, else its
@@ -38,7 +41,17 @@
 // reads one back out of `defaultComponents` and wraps it with no cast.
 
 import { createElement, type ReactElement, type ReactNode, useContext } from "react";
-import { Image, Linking, Platform, Pressable, Switch, Text, TextInput, View } from "react-native";
+import {
+  Image,
+  Linking,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Switch,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 import type { RiddlerElement } from "../core/elements.generated.js";
 import type { JourneyFinding } from "../core/envelope.js";
 import { instantFor, wallFor } from "../hooks/datetime.js";
@@ -133,6 +146,23 @@ function DefaultText(props: Props<"text">): ReactNode {
   );
 }
 
+/** The style each of riddler's image sizes is drawn with. */
+const imageSizes = {
+  icon: { width: 24, height: 24 },
+  avatar: { width: 48, height: 48 },
+  small: { width: "100%", height: 120 },
+  medium: { width: "100%", height: 200 },
+  large: { width: "100%", height: 320 },
+  banner: { width: "100%", aspectRatio: 3 },
+};
+
+/** The style an image's `size` names; `medium`'s where it names none of riddler's. */
+function imageStyle(size: unknown): Record<string, unknown> {
+  return typeof size === "string" && Object.hasOwn(imageSizes, size)
+    ? imageSizes[size as keyof typeof imageSizes]
+    : imageSizes.medium;
+}
+
 function DefaultImage(props: Props<"image">): ReactNode {
   const { baseUrl } = useContext(DrawingContext);
   const { element, findings } = props;
@@ -143,6 +173,10 @@ function DefaultImage(props: Props<"image">): ReactNode {
     Image,
     {
       source: { uri: src },
+      // `contain` and `cover` are the fits riddler offers; any other is not
+      // handed on, since React Native may not have a resize mode of its name.
+      resizeMode: element.fit === "cover" ? "cover" : "contain",
+      style: imageStyle(element.size),
       accessibilityRole: "image",
       accessibilityLabel: accessibilityLabel ?? present(element.alt),
       accessibilityHint,
@@ -152,9 +186,20 @@ function DefaultImage(props: Props<"image">): ReactNode {
   );
 }
 
+/** A grey midway between black and white, to show on a light and a dark background alike. */
+const dividerColor = "#808080";
+
 function DefaultDivider(props: Props<"divider">): ReactNode {
   const { element, findings } = props;
-  return withFindings(View, accessible(element), element, findings);
+  return withFindings(
+    View,
+    {
+      ...accessible(element),
+      style: { width: "100%", height: StyleSheet.hairlineWidth, backgroundColor: dividerColor },
+    },
+    element,
+    findings,
+  );
 }
 
 function DefaultLink(props: Props<"link">): ReactNode {

@@ -13,8 +13,9 @@
 // alone. Every other state draws nothing; a host that shows one reads the
 // status from `useJourney`.
 //
-// React Native has no class, and nothing here is styled, so the component
-// takes no `className`: the DOM binding's is a class on its `section`.
+// React Native has no class, and nothing this component draws itself is
+// styled, so it takes no `className`: the DOM binding's is a class on its
+// `section`.
 
 import { createElement, Fragment, type ReactElement, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";

@@ -1043,3 +1043,66 @@ export interface JourneySnapshot {
   core alone": a test starts, resumes, submits, goes back, polls and
   unsubscribes, importing nothing of the package but that entry
   (`test/core-host.test.ts`).
+
+## Note, 2026-12-31: the React Native image and divider draw a size
+
+On React Native an image drawn from a URL has no size until a style gives it
+one, and a `View` holding nothing has no height, so the `image` and `divider`
+defaults drew at zero size until a host replaced them. That both now draw a
+size, an image from riddler's hints and a divider as a hairline, each still
+replaceable by the host, was ruled by the operator, 2026-12-31. The sizes and
+the grey below, and the rest of this Note, are this record's own reading,
+taken the same day. The record stays `proposed`.
+
+**An `image`** takes its style from its `size`, one of the six names riddler
+offers (riddler's `docs/adr/0002-element-document.md` at `v0.10.0`, the
+Amendment Decision 15 cites, "The hints") (`imageStyle` in
+`src/native/components.ts`):
+
+| `size` | Style |
+|---|---|
+| `icon` | `width` 24, `height` 24 |
+| `avatar` | `width` 48, `height` 48 |
+| `small` | `width` `"100%"`, `height` 120 |
+| `medium` | `width` `"100%"`, `height` 200 |
+| `large` | `width` `"100%"`, `height` 320 |
+| `banner` | `width` `"100%"`, `aspectRatio` 3 |
+| none, or any other name | as `medium` |
+
+Its `fit` is the `resizeMode` where it is one of the two names riddler offers,
+`contain` and `cover`. An absent `fit` is `contain`, and so is any other name,
+which is not handed to React Native: `fit` is an open string, and a name
+outside React Native's own is not a resize mode (`DefaultImage` in the same
+file).
+
+**A `divider`** is a `View` with `width` `"100%"`, `height`
+`StyleSheet.hairlineWidth` and `backgroundColor` `#808080`, a grey midway
+between black and white, so that it shows on a light and on a dark background
+(`DefaultDivider` in the same file).
+
+**In a `row`.** An element's `weight` is still its `flex`, laid over the style
+above, so a weighted image or divider takes its share of the row in place of
+the width above, an `icon` and an `avatar` included, and keeps its height, or
+its shape under `banner`. With findings beside it, the `View` that holds both
+takes the `flex`, and the image or divider keeps the style above inside it
+(`withFindings` in the same file). Without a `weight` and without findings, a
+full-width one takes the row's whole width, and with other elements beside it
+the row runs past its edge: a document that puts one in a row gives it a
+`weight`.
+
+**What a host replaces** is what it replaced before: a component passed for
+`image` or `divider` in `components` is drawn in place of the default, style
+included (Decision 8). No export, option or prop is added.
+
+**The sentences this amends.** Each is read with an `image`'s size and a
+`divider`'s line added to what React Native styles; nothing else there gains
+a style, and the DOM components stay unstyled.
+
+- The opening's "unstyled default components per element type for the DOM and
+  for React Native".
+- Decision 6's "nothing else there is styled".
+- In the Note of 2026-12-11 on the React Native components: "Decision 6
+  styles nothing else on React Native", and "Decision 6 styles nothing on
+  React Native beyond a `row`'s layout and a row's element's weight". That
+  Note's "Nothing is styled, by Decision 6" is said of the questions, and
+  still holds of them.
