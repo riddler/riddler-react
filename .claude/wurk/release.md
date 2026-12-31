@@ -207,9 +207,10 @@ guard above runs there; it records the tarball's SHA-256. The `publish` job,
 the only one that can ask for the identity npm trusts, installs no dependency
 and publishes that same tarball once its SHA-256 matches. Both run npm under
 `mise exec --`, so npm and the guard use the node `mise.toml` pins. A tag with
-a prerelease or a build part is refused before anything is installed. The
-checks are `scripts/release-checks.mjs`, and `ci.yml` runs the pack and the
-handover between the two jobs on every pull request.
+a prerelease or a build part is refused once the toolchain is installed and
+before any dependency is installed or anything is built. The checks are
+`scripts/release-checks.mjs`, and `ci.yml` runs the pack and the handover
+between the two jobs on every pull request.
 
 ## The files a release commit touches
 

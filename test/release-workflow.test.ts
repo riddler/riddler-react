@@ -5,6 +5,15 @@
 // narrow rule, and a file that steps outside it fails rather than being read
 // loosely:
 //
+//   - the file is printable ASCII, and outside the text of a `key: |` block
+//     every line is a comment, a `- word` item, or a bare word key with its
+//     colon directly after it, `- ` allowed in front. A key's value is
+//     absent, `|`, a quoted string that closes on its line and holds no
+//     backslash, a `[word, word]` list, or plain text that opens with a
+//     letter, a digit, `$`, `/` or `.` and holds no further key. So a quoted
+//     or escaped key, `? key`, a merge key, an anchor, an alias, a tag, a
+//     flow mapping and a value carried onto another line are each refused:
+//     they are the ways YAML can spell a key these readers would not see;
 //   - a line whose first character after its indentation is `#` is a comment
 //     and is dropped; every other line counts, `run` text included;
 //   - a job is a line of two spaces, a name and a colon, under `jobs:`, and
@@ -45,6 +54,37 @@ function read(text: string): Workflow {
   return { lines, head: lines.slice(0, start), jobs };
 }
 
+const ITEM = /^ *- (?:"[^"\\]*"|[\w./-]+)$/;
+const KEYED = /^( *(?:- )?)[A-Za-z][\w-]*:(?: +(.+))?$/;
+const VALUE = /^(?:\||"[^"\\]*"|'[^']*'|\[[\w-]+(?:, [\w-]+)*\]|(?!.*:(?: |$))[A-Za-z0-9$/.].*)$/;
+
+/** The lines of `text` whose shape the rule above does not admit. */
+function strays(text: string): string[] {
+  const found: string[] = [];
+  // The column of the key whose `|` block is open: deeper lines are its text.
+  let block: number | null = null;
+  for (const line of text.split("\n")) {
+    if (!/^[ -~]*$/.test(line)) {
+      found.push(line);
+      continue;
+    }
+    if (line.trim() === "") continue;
+    if (block !== null && line.search(/\S/) > block) continue;
+    block = null;
+    if (/^ *#/.test(line)) continue;
+    const bare = line.replace(/ +#.*$/, "").trimEnd();
+    if (ITEM.test(bare)) continue;
+    const keyed = KEYED.exec(bare);
+    const value = keyed?.[2];
+    if (keyed === null || (value !== undefined && !VALUE.test(value))) {
+      found.push(line);
+    } else if (value === "|") {
+      block = keyed[1]?.length ?? 0;
+    }
+  }
+  return found;
+}
+
 /** The entries of each `permissions:` block in `lines`, in order. */
 function permissions(lines: readonly string[]): string[][] {
   const blocks: string[][] = [];
@@ -60,7 +100,8 @@ function permissions(lines: readonly string[]): string[][] {
 }
 
 const names = readdirSync(dir).sort();
-const files = new Map(names.map((name) => [name, read(readFileSync(join(dir, name), "utf8"))]));
+const text = (name: string): string => readFileSync(join(dir, name), "utf8");
+const files = new Map(names.map((name) => [name, read(text(name))]));
 const workflow = (name: string): Workflow => {
   const found = files.get(name);
   if (found === undefined) throw new Error(`no workflow ${name}`);
@@ -82,6 +123,55 @@ function step(lines: readonly string[], name: string): string[] {
 
 const steps = (lines: readonly string[]): string[] =>
   lines.filter((line) => line.startsWith("      - ")).map((line) => line.trim());
+
+describe("the rule the workflows are read by", () => {
+  it("admits every line of both workflows", () => {
+    for (const name of names) expect(strays(text(name)), name).toEqual([]);
+  });
+
+  // Each of these is put into ci.yml's `tarball` job, where YAML would read a
+  // key, or part of one, that the readers here do not look for.
+  // Sabotage: answering [] from `strays` turns every one of these red.
+  it.each([
+    ["an escaped key", '    "permi\\x73sions": write-all'],
+    ["an escaped key and entry", '    "permi\\x73sions":\n      "id\\x2dtoken": write'],
+    ["an escaped entry alone", '    permissions:\n      "id\\x2dtoken": write'],
+    ["a double-quoted key", '    "permissions": write-all'],
+    ["a single-quoted key", "    'permissions': write-all"],
+    ["a space before the colon", "    permissions : write-all"],
+    ["an explicit key", "    ? permissions\n    : write-all"],
+    ["an explicit block key", "    ? |-\n      permissions\n    : write-all"],
+    ["a merge key", "    <<: *held"],
+    ["an anchor", "    env: &held"],
+    ["an anchor on an item", "      - &held"],
+    ["an alias as a key", "    *held : write-all"],
+    ["an alias as a value", "    permissions: *held"],
+    ["a tag on a key", "    !!str permissions: write-all"],
+    ["a tag on a value", "    permissions: !!str write-all"],
+    ["a flow mapping", "    permissions: { id-token: write }"],
+    ["a flow mapping over lines", '    permissions: {\n      "id-token": write\n    }'],
+    ["a flow mapping under its key", "    permissions:\n      { id-token: write }"],
+    ["a mapping inside a list", '    needs: [gate, { "a": b }]'],
+    ["a quoted value left open", '    name: "a\n      run: |\n        b"\n    c: d'],
+    ["a plain value on the next line", "    permissions:\n      write-all"],
+    ["a folded block", "    permissions: >-\n      write-all"],
+    ["a carriage return ending a comment", "    # a\r    permissions: write-all"],
+    ["a tab", "    permissions:\twrite-all"],
+    ["a second document", "---"],
+  ])("refuses %s", (_form, lines) => {
+    const anchor = "    name: Release tarball in a second job\n";
+    const edited = text("ci.yml").replace(anchor, () => `${anchor}${lines}\n`);
+    expect(edited).not.toBe(text("ci.yml"));
+    expect(strays(edited)).not.toEqual([]);
+  });
+
+  it("reads the text of a block only while it is deeper than its key", () => {
+    const step = (tail: string) =>
+      `jobs:\n  a:\n    steps:\n      - run: |\n          x "y\n${tail}`;
+    expect(strays(step('          "k": v\n\n         "k": v'))).toEqual([]);
+    expect(strays(step('        "k": v'))).toEqual(['        "k": v']);
+  });
+});
 
 describe("the identity npm trusts", () => {
   // Sabotage: adding `id-token: write` to the gate job, or to the workflow's
@@ -166,7 +256,7 @@ describe("the workflows", () => {
     }
   });
 
-  it("refuse a prerelease tag before anything is installed or built", () => {
+  it("refuse a prerelease tag before a dependency is installed or anything is built", () => {
     const order = steps(job("release.yml", "gate"));
     const at = (name: string) => order.indexOf(`- name: ${name}`);
     expect(at("Check the tag names the version in package.json")).toBeGreaterThan(-1);
