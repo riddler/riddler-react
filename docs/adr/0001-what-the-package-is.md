@@ -1048,11 +1048,12 @@ export interface JourneySnapshot {
 
 On React Native an image drawn from a URL has no size until a style gives it
 one, and a `View` holding nothing has no height, so the `image` and `divider`
-defaults drew at zero size until a host replaced them. That both now draw a
-size, an image from riddler's hints and a divider as a hairline, each still
-replaceable by the host, was ruled by the operator, 2026-12-31. The sizes and
-the grey below, and the rest of this Note, are this record's own reading,
-taken the same day. The record stays `proposed`.
+defaults had no height unless a `row` stretched them, and a divider had no
+colour even then. That both now draw a size, an image from riddler's hints
+and a divider as a hairline, each still replaceable by the host, was ruled by
+the operator, 2026-12-31. The sizes and the grey below, and the rest of this
+Note, are this record's own reading, taken the same day. The record stays
+`proposed`.
 
 **An `image`** takes its style from its `size`, one of the six names riddler
 offers (riddler's `docs/adr/0002-element-document.md` at `v0.10.0`, the
@@ -1080,15 +1081,29 @@ file).
 between black and white, so that it shows on a light and on a dark background
 (`DefaultDivider` in the same file).
 
-**In a `row`.** An element's `weight` is still its `flex`, laid over the style
-above, so a weighted image or divider takes its share of the row in place of
-the width above, an `icon` and an `avatar` included, and keeps its height, or
-its shape under `banner`. With findings beside it, the `View` that holds both
-takes the `flex`, and the image or divider keeps the style above inside it
-(`withFindings` in the same file). Without a `weight` and without findings, a
-full-width one takes the row's whole width, and with other elements beside it
-the row runs past its edge: a document that puts one in a row gives it a
-`weight`.
+**In a `row`**, a document gives an image or a divider a `weight`, and gives
+one to a `group` that holds either; an `icon` and an `avatar` need none. A
+`weight` is still the element's `flex`, laid over the style above, so a
+weighted image or divider takes its share of the row in place of the width
+above, an `icon` and an `avatar` included, and keeps its height, or its shape
+under `banner`. With findings beside it, the `View` that holds both takes the
+`flex`, and the image or divider keeps the style above inside it
+(`withFindings` in the same file). Without a `weight`, a full-width one:
+
+- directly in the row and with no findings, takes the row's whole width, and
+  with other elements beside it the row runs past its edge;
+- with findings, or inside a `group` with no `weight`, is only as wide as the
+  finding's text or the group's other elements, and has no width where the
+  group holds nothing else; a `banner` takes the row's whole width there too.
+
+**What changes for a host that drew a weighted image in a `row`.** Where the
+row stretched its elements, as it does unless its `align` is `start`,
+`center` or `end`, that image with no findings already drew, as high as the
+elements beside it made the row. It now takes its `size`'s height, `medium`'s
+where it names none, so the row may grow, and its resize mode is `contain`
+unless its `fit` is `cover`, where none was set before (`withFindings`,
+`DefaultImage` and `DefaultRow` in `src/native/components.ts`, read at
+`b560d43`).
 
 **What a host replaces** is what it replaced before: a component passed for
 `image` or `divider` in `components` is drawn in place of the default, style
