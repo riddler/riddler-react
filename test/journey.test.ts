@@ -163,9 +163,10 @@ function record(machine: JourneyMachine): JourneySnapshot[] {
 }
 
 describe("the core entry point", () => {
-  it("exports JourneyError and the built-in transport, and no state machine", () => {
+  // The entry's whole export list is pinned in `entry-exports.test.ts`.
+  it("exports the JourneyError and the state machine the core itself uses", () => {
     expect(core.JourneyError).toBe(JourneyError);
-    expect(Object.keys(core).sort()).toEqual(["JourneyError", "graphqlTransport"]);
+    expect(core.createJourneyMachine).toBe(createJourneyMachine);
   });
 
   it("builds a JourneyError carrying its kind", () => {

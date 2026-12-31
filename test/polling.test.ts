@@ -14,7 +14,7 @@ import {
   pollDelay,
   pollingDefaults,
 } from "../src/core/journey.js";
-import { type PollScheduler, timeoutScheduler } from "../src/core/scheduler.js";
+import { type PollScheduler, timeoutScheduler, withScheduler } from "../src/core/scheduler.js";
 import { JourneyError, type JourneyTransport } from "../src/core/transport.js";
 
 /** The `journey` field of a fixture's recorded response. */
@@ -75,13 +75,10 @@ async function settled(): Promise<void> {
 const draws = ["heading", "text", "choice_question", "button", "branch_picker", "group", "row"];
 
 /** A watched machine resumed onto `first`, the first read answered. */
-async function waitingOn(first: unknown, polling?: PollingOptions) {
+async function waitingOn(first: unknown, polling?: PollingOptions, scheduler?: PollScheduler) {
   const fake = fakeTransport();
-  const machine = createJourneyMachine({
-    transport: fake.transport,
-    draws,
-    ...(polling ? { polling } : {}),
-  });
+  const options = { transport: fake.transport, draws, ...(polling ? { polling } : {}) };
+  const machine = createJourneyMachine(scheduler ? withScheduler(options, scheduler) : options);
   const stop = machine.subscribe(() => {});
   void machine.resume("journey-1");
   await fake.answer(first);
@@ -234,7 +231,7 @@ describe("a waiting answer for elements the client does not draw", () => {
 
   it("is never handed to a scheduler", async () => {
     const schedule = vi.fn<PollScheduler["schedule"]>(() => () => {});
-    await waitingOn(unsupported, { scheduler: { schedule } });
+    await waitingOn(unsupported, undefined, { schedule });
     expect(schedule).not.toHaveBeenCalled();
   });
 });
@@ -435,7 +432,7 @@ describe("the scheduler seam", () => {
         };
       },
     };
-    const { fake, machine } = await waitingOn(waiting, { scheduler });
+    const { fake, machine } = await waitingOn(waiting, undefined, scheduler);
     expect(tasks.map((entry) => entry.ms)).toEqual([5000]);
     machine.pausePolling();
     expect(tasks[0]?.cancelled).toBe(true);
@@ -459,7 +456,7 @@ describe("the scheduler seam", () => {
         throw new Error("no timers here");
       },
     };
-    const { fake, machine } = await waitingOn(waiting, { scheduler });
+    const { fake, machine } = await waitingOn(waiting, undefined, scheduler);
     expect(machine.getSnapshot().status).toBe("waiting");
     await advance(60000);
     expect(fake.reads()).toBe(1);
@@ -471,7 +468,7 @@ describe("the scheduler seam", () => {
         throw new Error("cannot cancel");
       },
     };
-    const { fake, machine } = await waitingOn(waiting, { scheduler });
+    const { fake, machine } = await waitingOn(waiting, undefined, scheduler);
     expect(() => machine.pausePolling()).not.toThrow();
     machine.resumePolling();
     expect(fake.reads()).toBe(2);
@@ -488,7 +485,7 @@ describe("the scheduler seam", () => {
         };
       },
     };
-    const { fake, machine, stop } = await waitingOn(waiting, { scheduler });
+    const { fake, machine, stop } = await waitingOn(waiting, undefined, scheduler);
     void machine.read();
     expect(tasks[0]?.cancelled).toBe(true);
     await fake.answer(waiting);

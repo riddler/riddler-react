@@ -28,7 +28,7 @@ import type { JourneyAnswer } from "../src/core/envelope.js";
 import { graphqlTransport } from "../src/core/graphql-transport.js";
 import { isAnswer, isPayload } from "../src/core/guards.js";
 import { createJourneyMachine, type JourneyMachine } from "../src/core/journey.js";
-import type { PollScheduler } from "../src/core/scheduler.js";
+import { type PollScheduler, withScheduler } from "../src/core/scheduler.js";
 import { JourneyError, type JourneyTransport } from "../src/core/transport.js";
 
 const secret = "library-pin-sentinel-7316";
@@ -202,11 +202,9 @@ describe("a secret question's response", () => {
   it("is handed to the transport in a submit and kept nowhere after, on every path", async () => {
     const { fetch, sent, reply } = scriptedFetch();
     const { scheduler } = handScheduler();
-    const machine = createJourneyMachine({
-      transport: graphqlTransport({ url, fetch }),
-      draws,
-      polling: { scheduler },
-    });
+    const machine = createJourneyMachine(
+      withScheduler({ transport: graphqlTransport({ url, fetch }), draws }, scheduler),
+    );
     const seen = watch(machine);
     const settled: unknown[] = [];
     const errors = () => seen.map((snapshot) => snapshot.error);
@@ -259,11 +257,9 @@ describe("a secret question's response", () => {
 
     // A submit answered with a waiting answer, whose poll fails, then is done.
     const { scheduler: polls, run } = handScheduler();
-    const waitingMachine = createJourneyMachine({
-      transport: graphqlTransport({ url, fetch }),
-      draws,
-      polling: { scheduler: polls },
-    });
+    const waitingMachine = createJourneyMachine(
+      withScheduler({ transport: graphqlTransport({ url, fetch }), draws }, polls),
+    );
     const waitingSeen = watch(waitingMachine);
     reply({ body: { data: { startJourney: start } } });
     settled.push(await waitingMachine.start({ path: "patron_registration", scope: {} as never }));
