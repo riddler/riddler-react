@@ -21,10 +21,11 @@ place of a default cannot undo it.
   an element's `setValue`, with a secret question's key hands the value to
   that hook and keeps nothing (`createResponseStore` in
   `src/hooks/responses.ts`).
-- **It clears the value after a submit.** After a submit the transport was
-  called for, taken or refused, every secret question's value is cleared
-  (`useJourney`'s `submit`, built by `createUseJourney` in
-  `src/hooks/use-journey.ts`).
+- **It clears the value.** After a submit the transport was called for, taken
+  or refused, the value of every secret question on the screen submitted is
+  cleared (`useJourney`'s `submit`, built by `createUseJourney` in
+  `src/hooks/use-journey.ts`), and so is one whose question the next answer no
+  longer holds (`createResponseStore`).
 - **It never puts the value in a draft.** With `drafts: true`, every secret
   question on the drawn screen, at any depth, is left out of a draft before
   the request is built (`withoutSecrets` in `src/core/journey.ts`).
