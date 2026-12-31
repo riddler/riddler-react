@@ -20,6 +20,7 @@ import {
   createJourneyMachine,
   type JourneyMachine,
   type JourneySnapshot,
+  pollingNumbers,
 } from "../core/journey.js";
 import type { JourneyTransport } from "../core/transport.js";
 import { createResponseStore, type ResponseStore } from "./responses.js";
@@ -146,26 +147,30 @@ export function createUseJourney(
   background?: BackgroundWatch,
 ): (options: UseJourneyOptions) => JourneyHandle {
   return function useJourney(options: UseJourneyOptions): JourneyHandle {
-    const { transport, journey, start, components, sets, drafts } = options;
+    const { transport, journey, start, components, sets, drafts, polling } = options;
     const merged = useMemo(() => registry(defaults, components), [components]);
     const latestTransport = useRef(transport);
     latestTransport.current = transport;
     const forwarded = useMemo(() => following(latestTransport), []);
     // The machine is built again only when what it was built from changes:
-    // the set names, in the host's order, the types drawn or the draft
-    // setting. A host's transport or components passed inline on every
-    // render build none.
+    // the set names, in the host's order, the types drawn, the draft setting
+    // or one of the three numbers it polls on. A host's transport,
+    // components or polling numbers passed inline on every render build none.
+    // The numbers are read as the core reads them, so an invalid one is its
+    // default here too.
     const setsKey = JSON.stringify(sets ?? []);
     const drawsKey = JSON.stringify(Object.keys(merged).sort());
+    const { floorMs, capMs, nullHintMs } = pollingNumbers(polling);
     const machine = useMemo(
       () =>
         createJourneyMachine({
           transport: forwarded,
           sets: JSON.parse(setsKey) as string[],
           draws: JSON.parse(drawsKey) as string[],
+          polling: { floorMs, capMs, nullHintMs },
           drafts: drafts === true,
         }),
-      [forwarded, setsKey, drawsKey, drafts],
+      [forwarded, setsKey, drawsKey, floorMs, capMs, nullHintMs, drafts],
     );
     const store = useMemo(() => createResponseStore(machine, drafts === true), [machine, drafts]);
     const snapshot = useSyncExternalStore(
@@ -177,13 +182,14 @@ export function createUseJourney(
     // One start or resume per machine and per Journey asked for, so a
     // development double effect starts no second Journey. A machine built
     // again for the same Journey asked for - the host changed its sets, its
-    // components' types or its draft setting - first waits for the last
-    // machine's start or resume to settle, then resumes the Journey that one
-    // (or one before it) holds, so a start still in flight at the rebuild is
-    // never sent twice; only where no machine before it holds a Journey does
-    // it start again. A machine whose turn comes while its effect is torn down
-    // (unmounted, or hidden by an Activity) asks for nothing then, and begins
-    // when its effect is set up again, which it never is once unmounted.
+    // components' types, its polling numbers or its draft setting - first
+    // waits for the last machine's start or resume to settle, then resumes
+    // the Journey that one (or one before it) holds, so a start still in
+    // flight at the rebuild is never sent twice; only where no machine before
+    // it holds a Journey does it start again. A machine whose turn comes while
+    // its effect is torn down (unmounted, or hidden by an Activity) asks for
+    // nothing then, and begins when its effect is set up again, which it never
+    // is once unmounted.
     const begun = useRef<Begun | null>(null);
     const startKey =
       journey !== undefined

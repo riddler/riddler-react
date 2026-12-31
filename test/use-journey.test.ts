@@ -21,6 +21,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { JourneyElement } from "../src/core/elements.generated.js";
 import type { JourneyAnswer, JourneyPayload } from "../src/core/envelope.js";
+import { type PollingOptions, pollingDefaults } from "../src/core/journey.js";
 import type { JourneyTransport, Responses } from "../src/core/transport.js";
 import { ElementList, ElementView } from "../src/hooks/elements.js";
 import type {
@@ -843,6 +844,163 @@ describe("polling in the React DOM binding", () => {
     await fake.answer(waiting);
     await advance(60000);
     expect(fake.of("read")).toHaveLength(1);
+  });
+});
+
+describe("the polling option", () => {
+  const waitingNoHint = { ...(waiting as object), retryAfterMs: null };
+
+  beforeEach(() => {
+    Object.defineProperty(doc, "visibilityState", { configurable: true, get: () => "visible" });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  });
+
+  async function advance(ms: number): Promise<void> {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+      await settled();
+    });
+  }
+
+  /** The Journey `asked` for, `journey-5` resumed where absent, on `polling`; `rerender` passes another. */
+  async function polled(
+    polling: PollingOptions | undefined,
+    asked: Pick<UseJourneyOptions, "journey" | "start"> = { journey: "journey-5" },
+  ) {
+    const fake = fakeTransport();
+    let latest: JourneyHandle | null = null;
+    function Probe(props: { polling: PollingOptions | undefined }): ReactNode {
+      const handle = useTestJourney({
+        transport: fake.transport,
+        ...asked,
+        ...(props.polling === undefined ? {} : { polling: props.polling }),
+      });
+      latest = handle;
+      const { answer } = handle;
+      if (answer === null || answer.__typename !== "JourneyScreen") return null;
+      return createElement(ElementList, { handle, elements: answer.elements });
+    }
+    await render(createElement(Probe, { polling }));
+    const mounted = roots[roots.length - 1] as Root;
+    const current = (): JourneyHandle => {
+      if (latest === null) throw new Error("the hook never rendered");
+      return latest;
+    };
+    return {
+      fake,
+      current,
+      machine: () => internalsOf(current())?.machine,
+      async rerender(next: PollingOptions | undefined): Promise<void> {
+        await act(async () => {
+          mounted.render(createElement(Probe, { polling: next }));
+          await settled();
+        });
+      },
+    };
+  }
+
+  /** Holds that the next read is made `ms` after the waiting answer, and no sooner. */
+  async function readsAfter(probe: Awaited<ReturnType<typeof polled>>, ms: number): Promise<void> {
+    const before = probe.fake.of("read").length;
+    await advance(ms - 1);
+    expect(probe.fake.of("read")).toHaveLength(before);
+    await advance(1);
+    expect(probe.fake.of("read")).toHaveLength(before + 1);
+  }
+
+  // Sabotage: dropping `polling` from what the hook hands the core turns this
+  // red, and so does handing the floor as the cap and the cap as the floor.
+  it("hands the host's three numbers to the core", async () => {
+    const probe = await polled({ floorMs: 2000, capMs: 4000, nullHintMs: 2500 });
+    await probe.fake.answer({ ...(waiting as object), retryAfterMs: 10 });
+    await readsAfter(probe, 2000);
+    await probe.fake.answer({ ...(waiting as object), retryAfterMs: 9000 });
+    await readsAfter(probe, 4000);
+    await probe.fake.answer(waitingNoHint);
+    await readsAfter(probe, 2500);
+  });
+
+  it("leaves each number the host does not pass, or passes invalid, at its default", async () => {
+    const invalid = { floorMs: Number.NaN, capMs: -1, nullHintMs: Number.POSITIVE_INFINITY };
+    for (const polling of [undefined, {}, invalid]) {
+      const probe = await polled(polling);
+      await probe.fake.answer({ ...(waiting as object), retryAfterMs: 10 });
+      await readsAfter(probe, pollingDefaults.floorMs);
+      await probe.fake.answer({ ...(waiting as object), retryAfterMs: 120000 });
+      await readsAfter(probe, pollingDefaults.capMs);
+      await probe.fake.answer(waitingNoHint);
+      await readsAfter(probe, pollingDefaults.nullHintMs);
+    }
+  });
+
+  // Sabotage: building the machine again whenever the `polling` object is a
+  // new one turns this red.
+  it("keeps the Journey and what was typed when an equal object is passed on a new render", async () => {
+    const probe = await polled({ floorMs: 2000 }, { start });
+    await probe.fake.answer(registrationStart);
+    await type("first_name", "Ada");
+    const machine = probe.machine();
+    await probe.rerender({ floorMs: 2000 });
+    await probe.rerender({ floorMs: 2000 });
+    expect(probe.machine()).toBe(machine);
+    expect(probe.fake.calls).toHaveLength(1);
+    expect(seen.get("first_name")?.value).toBe("Ada");
+  });
+
+  // Sabotage: keying the machine on the numbers as the host wrote them, not
+  // as the core reads them, turns this red.
+  it("keeps the Journey when one invalid number, or none, takes the place of another", async () => {
+    const probe = await polled(undefined);
+    await probe.fake.answer(waiting);
+    const machine = probe.machine();
+    const { floorMs, capMs, nullHintMs } = pollingDefaults;
+    for (const polling of [
+      {},
+      { floorMs: Number.NaN },
+      { floorMs: -1, capMs: Number.POSITIVE_INFINITY },
+      { nullHintMs: Number.NEGATIVE_INFINITY },
+      { floorMs, capMs, nullHintMs },
+      undefined,
+    ]) {
+      await probe.rerender(polling);
+      expect(probe.machine()).toBe(machine);
+    }
+    expect(probe.fake.of("read")).toHaveLength(1);
+  });
+
+  // Sabotage: leaving any one of the three numbers out of what the machine is
+  // keyed on turns this red.
+  it("builds the machine again for each number that changes, and polls on the new one", async () => {
+    const probe = await polled({ floorMs: 2000, capMs: 4000, nullHintMs: 2500 });
+    await probe.fake.answer(waitingNoHint);
+    const steps: [PollingOptions, number | null, number][] = [
+      [{ floorMs: 3000, capMs: 4000, nullHintMs: 2500 }, 10, 3000],
+      [{ floorMs: 3000, capMs: 6000, nullHintMs: 2500 }, 9000, 6000],
+      [{ floorMs: 3000, capMs: 6000, nullHintMs: 3500 }, null, 3500],
+    ];
+    for (const [polling, retryAfterMs, wait] of steps) {
+      const reads = probe.fake.of("read").length;
+      await probe.rerender(polling);
+      expect(probe.fake.of("read")).toHaveLength(reads + 1);
+      await probe.fake.answer({ ...(waiting as object), retryAfterMs });
+      await readsAfter(probe, wait);
+      await probe.fake.answer(waitingNoHint);
+    }
+  });
+
+  it("resumes the Journey it started when a number changes, and drops what was typed", async () => {
+    const probe = await polled({ floorMs: 2000 }, { start });
+    await probe.fake.answer(registrationStart);
+    await type("first_name", "Ada");
+    expect(seen.get("first_name")?.value).toBe("Ada");
+    await probe.rerender({ floorMs: 3000 });
+    expect(probe.fake.of("start")).toHaveLength(1);
+    expect(probe.fake.of("read").map((call) => call.request.journey)).toEqual([
+      registrationStart.journey,
+    ]);
+    await probe.fake.answer(registrationStart.answer);
+    expect(probe.current().status).toBe("screen");
+    expect(seen.get("first_name")?.value).toBeUndefined();
   });
 });
 

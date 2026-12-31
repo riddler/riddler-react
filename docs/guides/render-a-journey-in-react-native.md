@@ -60,6 +60,19 @@ For any other look, replace or wrap a default component (see
 `baseUrl`, `timeZone` and `zoneOffset` work as on the DOM: they are read by
 the default components `Journey` draws, not by `useJourney`.
 
+`polling` changes the three numbers a waiting Journey is read again on, in
+milliseconds, on `Journey` and on `useJourney`:
+
+| Number | What it sets | Where absent |
+|---|---|---|
+| `floorMs` | the shortest wait the server's hint is held to | 1000 |
+| `capMs` | the longest wait the server's hint is held to | 30000 |
+| `nullHintMs` | the wait where the hint is null | 3000 |
+
+Keep them fixed while a Journey is on the screen, for the reason
+[the React guide](render-a-journey-in-react.md#change-how-often-a-waiting-journey-is-read)
+gives.
+
 ## What the image and divider defaults draw
 
 An `image` takes its style from its `size`:

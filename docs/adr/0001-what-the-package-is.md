@@ -1121,3 +1121,48 @@ a style, and the DOM components stay unstyled.
   React Native beyond a `row`'s layout and a row's element's weight". That
   Note's "Nothing is styled, by Decision 6" is said of the questions, and
   still holds of them.
+
+## Note, 2026-12-31: the option that changes the polling numbers
+
+"What this does not decide" left open the names of the options that change
+the polling numbers. That it is one option, `polling`, holding `floorMs`,
+`capMs` and `nullHintMs`, each a number and each optional, with the core's
+timer kept private, was ruled by the operator, 2026-12-31. How its numbers
+are compared, and the rest of this Note, are this record's own reading, taken
+the same day. The record stays `proposed`.
+
+`UseJourneyOptions` gains one field (`src/hooks/types.ts`), so `useJourney`
+and the `Journey` component take it in both bindings. Its type is the core's
+`PollingOptions`, as the Note of 2026-12-31 on the state machine gives it:
+
+```ts
+export interface UseJourneyOptions {
+  // every field above, and:
+  polling?: PollingOptions;
+}
+```
+
+| Number | What it is in Decision 14 | Default |
+|---|---|---|
+| `floorMs` | the floor `retryAfterMs` is clamped to | 1000 |
+| `capMs` | the cap `retryAfterMs` is clamped to | 30000 |
+| `nullHintMs` | the wait where the hint is null | 3000 |
+
+- **An invalid number is its default.** One that is negative or not finite is
+  replaced by the default in the table (`pollingNumbers` in
+  `src/core/journey.ts`), as the core did before this option existed.
+- **The numbers are compared by value, not the object that holds them.** An
+  object written inline on every render restarts nothing, and neither does an
+  invalid number in place of an absent one, since both are the default
+  (`createUseJourney` in `src/hooks/use-journey.ts`).
+- **A number that changes on a mounted Journey builds the state machine
+  again**, as a change of the sets, of the types drawn or of the draft
+  setting does. The Journey it held is read again, not started again, and
+  what the visitor has typed and not sent is dropped (`createUseJourney` in
+  the same file). A host keeps the numbers fixed while a Journey is mounted.
+
+Decision 14's "the host may change each of the three" holds with this change
+for a host of either binding; the core's own option already gave it to a host
+with no React. Of the second item of "What this does not decide", the
+options' names are decided here; the notice's sentence and an element's class
+are not this Note's.
