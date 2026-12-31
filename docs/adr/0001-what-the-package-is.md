@@ -970,3 +970,76 @@ stays `proposed`. This is this record's own reading, taken the same day.
   `undefined` is refused at compile time under `exactOptionalPropertyTypes`,
   so that run-time guard is for a JavaScript host and for a host compiled
   without that flag (the same two anchors).
+
+## Note, 2026-12-31: the core exports the Journey's state machine
+
+`@riddler/react/core` now exports the state machine it holds, so that a host
+with no React can run a Journey. That the names are the function and its four
+types, `createJourneyMachine`, `JourneyMachine`, `JourneyMachineOptions`,
+`JourneySnapshot` and `PollingOptions`, the smallest set a typed host needs,
+was ruled by the operator, 2026-12-31. The rest of this Note is this record's
+own reading, taken the same day. The record stays `proposed`.
+
+As the package declares them, comments left out (`src/core/journey.ts`; the
+entry is `src/core/index.ts`):
+
+```ts
+export declare function createJourneyMachine(options: JourneyMachineOptions): JourneyMachine;
+
+export interface JourneyMachineOptions {
+  transport: JourneyTransport;
+  sets?: readonly string[];
+  draws: Iterable<string>;
+  polling?: PollingOptions;
+  drafts?: boolean;
+}
+
+export interface PollingOptions {
+  floorMs?: number;
+  capMs?: number;
+  nullHintMs?: number;
+}
+
+export interface JourneyMachine {
+  getSnapshot(): JourneySnapshot;
+  subscribe(listener: () => void): () => void;
+  start(request: { path: string; scope: JourneyScopeInput }): Promise<void>;
+  resume(journey: string): Promise<void>;
+  read(): Promise<void>;
+  submit(outcome: string, responses: Responses): Promise<void>;
+  back(): Promise<void>;
+  draft(responses: Responses): Promise<void>;
+  pausePolling(): void;
+  resumePolling(): void;
+}
+
+export interface JourneySnapshot {
+  readonly status: JourneyStatus;
+  readonly journey: string | null;
+  readonly answer: JourneyAnswer | null;
+  readonly findings: readonly JourneyFinding[];
+  readonly elementFindings: ReadonlyMap<string, readonly JourneyFinding[]>;
+  readonly screenFindings: readonly JourneyFinding[];
+  readonly pending: boolean;
+  readonly blocked: boolean;
+  readonly undrawn: ReadonlySet<JourneyElement>;
+  readonly error: JourneyError | null;
+}
+```
+
+- **Both React entries carry the same names**, because each re-exports the
+  core's public names (Decision 1). A test holds each of the three entries to
+  its whole list of exports, types included (`test/entry-exports.test.ts`).
+- **The scheduler is not public.** What times a poll is internal to the core
+  (`PollScheduler` in `src/core/scheduler.ts`): no entry exports it, and
+  `PollingOptions` is the three numbers of Decision 14 and nothing else.
+- **Polling runs only while something subscribes.** A waiting Journey whose
+  machine has no subscriber is not polled, as Decision 14 has it
+  (`shouldPoll` in `createJourneyMachine`). A host with no React subscribes
+  to be told of changes and to keep a waiting Journey polled.
+- **Two claims hold with this change.** Decision 1's row for
+  `@riddler/react/core`, which says the core serves "a host with no React at
+  all", and the sentence of Consequences "A host with no React drives the
+  core alone": a test starts, resumes, submits, goes back, polls and
+  unsubscribes, importing nothing of the package but that entry
+  (`test/core-host.test.ts`).

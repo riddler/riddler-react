@@ -22,7 +22,7 @@
 import type { JourneyAnswer, JourneyScopeInput } from "../../src/core/envelope.js";
 import { graphqlTransport } from "../../src/core/graphql-transport.js";
 import { createJourneyMachine, type JourneySnapshot } from "../../src/core/journey.js";
-import type { PollScheduler } from "../../src/core/scheduler.js";
+import { type PollScheduler, withScheduler } from "../../src/core/scheduler.js";
 import type { Responses } from "../../src/core/transport.js";
 
 /** One entry of `fixtures.json`, as far as the scenarios read it. */
@@ -425,13 +425,13 @@ async function runScenario(scenario: Scenario, fixtures: Fixtures): Promise<Scen
     },
   };
 
-  const machine = createJourneyMachine({
+  const options = {
     transport: graphqlTransport({ url: "https://library.example/graphql", fetch }),
     draws: scenario.draws ?? riddlerTypes,
     sets: scenario.sets ?? [],
     drafts: scenario.drafts === true,
-    polling: { scheduler },
-  });
+  };
+  const machine = createJourneyMachine(withScheduler(options, scheduler));
   machine.subscribe(() => {
     events.push({ snapshot: seenOf(machine.getSnapshot()) });
   });

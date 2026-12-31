@@ -10,7 +10,7 @@ One package, three entry points:
 |---|---|
 | `@riddler/react` | the React DOM binding: `useJourney`, `Journey` and one unstyled default component per element type |
 | `@riddler/react/native` | the React Native binding: the same hook and component, with React Native defaults |
-| `@riddler/react/core` | the headless core both bindings share: the element and envelope types, the transport seam and the built-in transport |
+| `@riddler/react/core` | the headless core both bindings share: the element and envelope types, the transport seam, the built-in transport and the Journey's state machine, `createJourneyMachine`, for a host with no React |
 
 The client draws what the server answers and sends back the visitor's
 moves; no engine and no condition evaluation run on the device. What the

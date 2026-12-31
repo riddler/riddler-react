@@ -31,12 +31,15 @@
 // is dropped without an error; one answered `DRAFT_NOT_SUPPORTED` turns
 // drafts off for that Journey.
 //
-// It is internal to the core: the entry point does not export it.
+// The entry point exports `createJourneyMachine` and the four types its
+// signature names (`JourneyMachine`, `JourneyMachineOptions`,
+// `JourneySnapshot` and `PollingOptions`), beside `JourneyStatus`. Everything
+// else here is internal to the package.
 
 import type { JourneyElement } from "./elements.generated.js";
 import type { JourneyAnswer, JourneyFinding, JourneyScopeInput } from "./envelope.js";
 import { areElements, carriesSecretValue, isAnswer, isPayload, undrawnElements } from "./guards.js";
-import { type PollScheduler, timeoutScheduler } from "./scheduler.js";
+import { schedulerOf } from "./scheduler.js";
 import { JourneyError, type JourneyTransport, type Responses } from "./transport.js";
 
 /** Where a Journey is for the client (ADR-0001, "TypeScript signatures"). */
@@ -55,7 +58,7 @@ export type JourneyScreenAnswer = Extract<JourneyAnswer, { __typename: "JourneyS
 /** riddler's own set of element types, named first on every request. */
 export const riddlerSet = "riddler.screens/2";
 
-/** One state of the machine; a new object on every change. */
+/** One state of a Journey, as `JourneyMachine.getSnapshot` answers it; a new object on every change. */
 export interface JourneySnapshot {
   readonly status: JourneyStatus;
   /** The Journey's id, once a start or a resume has named one. */
@@ -91,13 +94,15 @@ export interface JourneySnapshot {
   readonly error: JourneyError | null;
 }
 
+/** What `createJourneyMachine` builds a Journey's state machine from. */
 export interface JourneyMachineOptions {
+  /** How the machine reaches the server: `graphqlTransport`, or a host's own adapter. */
   transport: JourneyTransport;
   /** The host's own set names, sent after `riddler.screens/2`. */
   sets?: readonly string[];
   /**
-   * The element types the client draws: the host's registry's keys. An
-   * element of any other type, at any depth, is not drawn and blocks the
+   * The element types the client draws; under a React binding, its
+   * registry's keys. An element of any other type, at any depth, is not drawn and blocks the
    * screen it is on (ADR-0001, Decision 7).
    */
   draws: Iterable<string>;
@@ -115,8 +120,6 @@ export interface PollingOptions {
   capMs?: number;
   /** The wait where the answer's `retryAfterMs` is null, in milliseconds; 3000 by default. */
   nullHintMs?: number;
-  /** What times a poll; the engine's own `setTimeout` by default. */
-  scheduler?: PollScheduler;
 }
 
 /** The polling numbers used where a host passes none (ADR-0001, Decision 14). */
@@ -134,9 +137,14 @@ export function pollDelay(
   return Math.min(numbers.capMs, Math.max(numbers.floorMs, retryAfterMs));
 }
 
+/** One Journey's state machine, as `createJourneyMachine` builds it. */
 export interface JourneyMachine {
+  /** The state now; the same object until the state changes. */
   getSnapshot(): JourneySnapshot;
-  /** Calls `listener` after every change; answers the function that stops it. */
+  /**
+   * Calls `listener` after every change; answers the function that stops it.
+   * A waiting Journey is polled only while something subscribes.
+   */
   subscribe(listener: () => void): () => void;
   /** Starts a Journey of `path` under `scope`. */
   start(request: { path: string; scope: JourneyScopeInput }): Promise<void>;
@@ -148,7 +156,11 @@ export interface JourneyMachine {
    * as a poll does.
    */
   read(): Promise<void>;
-  /** Submits the drawn screen with `outcome`; ignored unless a screen is drawn and nothing is in flight. */
+  /**
+   * Submits the drawn screen with `outcome`; ignored unless a screen is
+   * drawn, it is not blocked and nothing is in flight. `responses` is handed
+   * to the transport and never kept in a snapshot.
+   */
   submit(outcome: string, responses: Responses): Promise<void>;
   /** Goes back from the drawn screen; ignored unless its `moves.back` is true and nothing is in flight. */
   back(): Promise<void>;
@@ -205,7 +217,10 @@ export function supportsFor(sets: readonly string[] = []): readonly string[] {
   return Object.freeze(names);
 }
 
-/** Builds the state machine for one Journey over `options.transport`. */
+/**
+ * Builds the state machine for one Journey over `options.transport`. It asks
+ * the server nothing until `start` or `resume` is called.
+ */
 export function createJourneyMachine(options: JourneyMachineOptions): JourneyMachine {
   const { transport } = options;
   const supports = supportsFor(options.sets);
@@ -221,7 +236,7 @@ export function createJourneyMachine(options: JourneyMachineOptions): JourneyMac
     capMs: wait(options.polling?.capMs, pollingDefaults.capMs),
     nullHintMs: wait(options.polling?.nullHintMs, pollingDefaults.nullHintMs),
   };
-  const scheduler = options.polling?.scheduler ?? timeoutScheduler;
+  const scheduler = schedulerOf(options);
   // The one scheduled poll, if any: its ticket and the function that cancels
   // it. A task whose ticket is no longer the current one does nothing, so a
   // scheduler that runs a cancelled task anyway cannot start a second read.
