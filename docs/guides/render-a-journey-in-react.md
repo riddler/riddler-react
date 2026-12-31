@@ -168,6 +168,38 @@ is shown again. The handle's
 draw the screen's types, which is not read again. A Journey that does not
 exist and one the visitor may not see are both `refused`.
 
+## Change how often a waiting Journey is read
+
+Pass `polling` to `Journey` or to `useJourney` to change any of those three
+numbers. Each is in milliseconds and optional:
+
+| Number | What it sets | Where absent |
+|---|---|---|
+| `floorMs` | the shortest wait the server's hint is held to | 1000 |
+| `capMs` | the longest wait the server's hint is held to; it wins over a `floorMs` above it | 30000 |
+| `nullHintMs` | the wait where the hint is null, held to neither of the others | 3000 |
+
+<!-- sample: react-polling.tsx -->
+
+```tsx
+import { graphqlTransport, Journey } from "@riddler/react";
+
+const transport = graphqlTransport({ url: "/api/graphql" });
+
+export function CardPrinting({ journey }: { journey: string }) {
+  return (
+    <Journey transport={transport} journey={journey} polling={{ floorMs: 2000, capMs: 10000 }} />
+  );
+}
+```
+
+A number that is negative or not finite is replaced by its default. The
+numbers are compared by value, so an object written inline, as here, does
+not restart the Journey when your component renders again. Keep the numbers
+themselves fixed while a Journey is on the page: when one changes, the
+Journey is asked for again, and what the visitor has typed and not sent is
+lost.
+
 ## Result
 
 The patron sees each registration screen as the server presents it, with

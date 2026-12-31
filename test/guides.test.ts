@@ -11,6 +11,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import * as packaged from "../src/core/graphql-documents.js";
+import { pollingDefaults } from "../src/core/journey.js";
 import * as shown from "./host-types/guides/journey-documents.js";
 
 const root = new URL("../", import.meta.url);
@@ -115,6 +116,18 @@ describe("the row guide's stylesheet", () => {
       expect(used.length, name).toBeGreaterThan(0);
       for (const value of used) expect(allowed.has(value as string), `${name}=${value}`).toBe(true);
       for (const value of allowed) expect(used, `${name}=${value}`).toContain(value);
+    }
+  });
+});
+
+describe("the guides' polling numbers", () => {
+  // Sabotage: a default changed in the core and not in a guide's table turns
+  // this red.
+  it("are the core's own names and defaults, in both bindings' guides", () => {
+    for (const name of ["render-a-journey-in-react.md", "render-a-journey-in-react-native.md"]) {
+      const rows = read(`docs/guides/${name}`).matchAll(/^\| `(\w+Ms)` \|.*\| (\d+) \|$/gm);
+      const numbers = Object.fromEntries([...rows].map((row) => [row[1], Number(row[2])]));
+      expect(numbers, name).toEqual(pollingDefaults);
     }
   });
 });

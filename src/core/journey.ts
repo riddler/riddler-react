@@ -163,6 +163,18 @@ export const pollingDefaults = Object.freeze({ floorMs: 1000, capMs: 30000, null
 /** The waiting reason the server answers for a screen the named sets cannot draw. */
 export const unsupportedElements = "unsupported_elements";
 
+/**
+ * The three numbers a machine built with `polling` polls on: each the host's
+ * where it is a finite number of zero or more, and its default otherwise.
+ */
+export function pollingNumbers(polling?: PollingOptions): Required<PollingOptions> {
+  return {
+    floorMs: wait(polling?.floorMs, pollingDefaults.floorMs),
+    capMs: wait(polling?.capMs, pollingDefaults.capMs),
+    nullHintMs: wait(polling?.nullHintMs, pollingDefaults.nullHintMs),
+  };
+}
+
 /** How long to wait before polling a waiting answer whose hint is `retryAfterMs`. */
 export function pollDelay(
   retryAfterMs: number | null,
@@ -269,11 +281,7 @@ export function createJourneyMachine(options: JourneyMachineOptions): JourneyMac
   // call changes the state only while its token is still the latest, so a
   // start or a resume made later wins over an earlier call still in flight.
   let latest = 0;
-  const numbers = {
-    floorMs: wait(options.polling?.floorMs, pollingDefaults.floorMs),
-    capMs: wait(options.polling?.capMs, pollingDefaults.capMs),
-    nullHintMs: wait(options.polling?.nullHintMs, pollingDefaults.nullHintMs),
-  };
+  const numbers = pollingNumbers(options.polling);
   const scheduler = schedulerOf(options);
   // The one scheduled poll, if any: its ticket and the function that cancels
   // it. A task whose ticket is no longer the current one does nothing, so a

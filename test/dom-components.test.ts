@@ -1087,3 +1087,32 @@ describe("the Journey component", () => {
     expect((view.container as unknown as HTMLElementLike).children.length).toBe(0);
   });
 });
+
+describe("polling a waiting Journey", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  // Sabotage: `Journey` handing the hook its props without `polling` turns this red.
+  it("is done on the numbers Journey is passed", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const waiting = fixture<JourneyAnswer>("onboarding-waiting.json");
+    const polling = { floorMs: 2000, capMs: 4000, nullHintMs: 2500 };
+    const advance = (ms: number) =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+    for (const [retryAfterMs, wait] of [
+      [10, 2000],
+      [9000, 4000],
+      [null, 2500],
+    ] as const) {
+      const fake = await draw({ ...waiting, retryAfterMs } as JourneyAnswer, { polling });
+      await advance(wait - 1);
+      expect(fake.of("read")).toHaveLength(1);
+      await advance(1);
+      expect(fake.of("read")).toHaveLength(2);
+      fake.view.unmount();
+    }
+  });
+});

@@ -6,7 +6,7 @@
 import type { ComponentType, ReactNode } from "react";
 import type { HostElements, JourneyElement, RiddlerElement } from "../core/elements.generated.js";
 import type { JourneyAnswer, JourneyFinding, JourneyScopeInput } from "../core/envelope.js";
-import type { JourneyStatus } from "../core/journey.js";
+import type { JourneyStatus, PollingOptions } from "../core/journey.js";
 import type { JourneyTransport } from "../core/transport.js";
 
 /** What a component in the registry is handed for one element (ADR-0001, Decision 8). */
@@ -80,6 +80,15 @@ export interface UseJourneyOptions {
   sets?: readonly string[];
   /** Off unless true (ADR-0001, Decision 12). */
   drafts?: boolean;
+  /**
+   * The numbers a waiting Journey is polled on, each optional (ADR-0001,
+   * Decision 14, and its Note of 2026-12-31 on the polling option). They are
+   * compared by value, so an object written inline on every render changes
+   * nothing. Keep them fixed while a Journey is mounted: a number that
+   * changes builds the Journey's state again, which asks the server for the
+   * Journey again and drops what the visitor has typed and not sent.
+   */
+  polling?: PollingOptions;
   /**
    * A zone name, such as `"America/Denver"`, that a datetime question is
    * drawn and sent in, in place of the device's own zone; read only beside

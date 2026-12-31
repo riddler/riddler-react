@@ -578,6 +578,25 @@ describe("polling and the app's state", () => {
     expect(fake.of("read")).toHaveLength(3);
   });
 
+  // Sabotage: `Journey` handing the hook its props without `polling` turns this red.
+  it("polls on the numbers Journey is passed", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    fakeAppState("active");
+    const polling = { floorMs: 2000, capMs: 4000, nullHintMs: 2500 };
+    for (const [retryAfterMs, wait] of [
+      [10, 2000],
+      [9000, 4000],
+      [null, 2500],
+    ] as const) {
+      const fake = await draw({ ...waiting, retryAfterMs } as JourneyAnswer, { polling });
+      await advance(wait - 1);
+      expect(fake.of("read")).toHaveLength(1);
+      await advance(1);
+      expect(fake.of("read")).toHaveLength(2);
+      fake.view.unmount();
+    }
+  });
+
   it("starts paused when the app is already in the background", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     fakeAppState("background");
