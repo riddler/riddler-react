@@ -779,8 +779,9 @@ describe("a screen and what was typed on it", () => {
     expect(seen.get("library_pin")?.value).toBeUndefined();
   });
 
-  // Sabotage: keying the drawn elements by the element's key alone turns
-  // this red: the next screen's question keeps what was typed.
+  // Sabotage: keying the drawn elements by the element's key alone, with the
+  // place left out of what `useQuestion` holds its value by, turns this red:
+  // the next screen's question keeps what was typed. Either one alone holds.
   it("starts each question on the next screen with a hook of its own", async () => {
     const { fake, hook } = await onRegistration();
     await type("first_name", "Ada");
@@ -794,6 +795,32 @@ describe("a screen and what was typed on it", () => {
       findings: [],
     });
     expect(seen.get("first_name")?.value).toBeUndefined();
+  });
+});
+
+describe("a registered component on the next screen", () => {
+  // Sabotage: keying the drawn elements by the element's key alone turns
+  // this red: a component's own state outlives its screen.
+  it("is mounted afresh, the same element key included", async () => {
+    let mounts = 0;
+    function Counting(): ReactNode {
+      useEffect(() => {
+        mounts += 1;
+      }, []);
+      return null;
+    }
+    const { fake, hook } = await onRegistration({ components: { secret_question: Counting } });
+    expect(mounts).toBe(1);
+    await act(async () => {
+      hook.current().submit("details_submitted");
+      await settled();
+    });
+    await fake.answer({
+      journey: registrationStart.journey,
+      answer: { ...(registrationStart.answer as object), screen: { key: "next", title: null } },
+      findings: [],
+    });
+    expect(mounts).toBe(2);
   });
 });
 

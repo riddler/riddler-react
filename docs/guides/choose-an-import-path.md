@@ -5,7 +5,7 @@ that matches what your code renders with.
 
 | Import | Use it in | What it adds |
 |---|---|---|
-| `@riddler/react` | a React DOM app | `useJourney`, `Journey`, `defaultComponents` drawn as plain HTML, and the types `ComponentMap`, `ElementProps`, `JourneyHandle` and `UseJourneyOptions` |
+| `@riddler/react` | a React DOM app | `useJourney`, `useQuestion`, `Journey`, `defaultComponents` drawn as plain HTML, and the types `ComponentMap`, `ElementProps`, `JourneyHandle` and `UseJourneyOptions` |
 | `@riddler/react/native` | a React Native app | the same names, with React Native default components |
 | `@riddler/react/core` | code that does not render with React | the element and envelope types, `JourneyTransport`, `JourneyError`, `graphqlTransport`, and the Journey's state machine: `createJourneyMachine` and the types `JourneyMachine`, `JourneyMachineOptions`, `JourneySnapshot` and `PollingOptions` |
 

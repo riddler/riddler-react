@@ -121,7 +121,8 @@ again after every submit the transport was called for.
 
 As on the DOM, `Journey` draws nothing for loading, a waiting answer it is
 polling, done, a refusal or a failure. Read the status from the `useJourney`
-that `@riddler/react/native` exports, and lay the screen out yourself, as
+that `@riddler/react/native` exports, and lay the screen out yourself, with
+each question held by the `useQuestion` it exports too, as
 [the React guide](render-a-journey-in-react.md#draw-loading-waiting-done-refused-and-failed)
 shows.
 

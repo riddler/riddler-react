@@ -1,13 +1,13 @@
 // What the visitor has typed, held outside the core's snapshot (ADR-0001,
-// Decisions 8, 11 and 12).
+// Decisions 8, 11 and 12, and the Note of 2026-12-31 on the question hook).
 //
-// Each question drawn through the registry has a hook of its own,
-// `useQuestion`, which holds what the visitor types into it in React state.
-// The store beside it is one per Journey and is never React state: it keeps
-// the responses of the questions that are not secret, so that a host which
-// calls `setResponse` without drawing the question still has its response
-// sent, and it knows which question hook is mounted under which key, so that
-// a submit can ask each one for its value.
+// Each question has a hook of its own, `useQuestion` (`question.ts`), which
+// holds what the visitor types into it. The store beside it is one per
+// Journey and is never React state: it keeps the responses of the questions
+// that are not secret, so that a host which calls `setResponse` without
+// drawing the question still has its response sent, and it knows which
+// question hooks are mounted under which key, so that a submit can ask them
+// for their value.
 //
 // A secret question's value is held by that question's hook and nowhere
 // else. `setResponse` with a secret question's key hands the value to the
@@ -16,11 +16,15 @@
 // hold one. After a submit is sent, every secret question's hook is cleared,
 // whether the server took the submit or refused it. Nothing here logs.
 //
+// A hook is registered with the place it was drawn at, the Journey and its
+// screen, and is read and written only while the machine is still there. So
+// between the moment another screen is answered and the moment React draws
+// it, what was typed on the last screen cannot be sent on the next one.
+//
 // It is internal to the bindings: no entry point exports it.
 
-import { useCallback, useEffect, useRef, useState } from "react";
 import type { JourneyElement } from "../core/elements.generated.js";
-import type { JourneyMachine } from "../core/journey.js";
+import type { JourneyMachine, JourneySnapshot } from "../core/journey.js";
 import type { Responses } from "../core/transport.js";
 
 /** riddler's element types that take no response. */
@@ -53,9 +57,23 @@ export function isSecret(element: JourneyElement): boolean {
   return (element as { type?: unknown }).type === secretType;
 }
 
+/**
+ * Where `snapshot` is: its Journey and its screen's key as one text, or null
+ * where no screen is drawn. Two Journeys can share a screen key, so the key
+ * alone does not tell two places apart; a draft's answer keeps both.
+ */
+export function placeOf(snapshot: JourneySnapshot): string | null {
+  const { answer, journey } = snapshot;
+  if (answer === null || answer.__typename !== "JourneyScreen") return null;
+  const key = (answer.screen as { key?: unknown } | null)?.key;
+  return JSON.stringify([journey, typeof key === "string" ? key : null]);
+}
+
 /** One mounted question hook, as the store sees it. */
-interface Field {
+export interface Field {
   readonly secret: boolean;
+  /** Where the question was drawn (`placeOf`). */
+  readonly place: string | null;
   read(): unknown;
   write(value: unknown): void;
 }
@@ -82,6 +100,14 @@ export interface ResponseStore {
   /** Mounts a question hook under `key`; answers the function that unmounts it. */
   attach(key: string, field: Field): () => void;
   /**
+   * Records what was typed into the secret question `key` through `from`, in
+   * every hook mounted for it; dropped where `from` is no longer mounted or
+   * the machine has left the place it was drawn at.
+   */
+  typeSecret(key: string, from: Field, value: unknown): void;
+  /** Hands what one hook mounted for the secret question `key` holds to the others. */
+  shareSecret(key: string): void;
+  /**
    * Records `value` for the question `key` on the drawn screen: a secret
    * question's in its hook alone, any other's here too. A key no question
    * on the drawn screen holds is dropped.
@@ -96,7 +122,7 @@ export interface ResponseStore {
 /** Builds the store for one Journey's machine. */
 export function createResponseStore(machine: JourneyMachine, drafts: boolean): ResponseStore {
   const values = new Map<string, unknown>();
-  const fields = new Map<string, Field>();
+  const fields = new Map<string, Set<Field>>();
   // The screen the responses were typed on. A response is the screen's: when
   // another screen is drawn, the responses held for the last one are
   // dropped, and a draft's answer, which keeps the screen's key, keeps them.
@@ -113,6 +139,21 @@ export function createResponseStore(machine: JourneyMachine, drafts: boolean): R
       values.clear();
     }
     return isScreen && Array.isArray(answer.elements) ? questionsOn(answer.elements) : new Map();
+  }
+
+  /** The hooks mounted for the question `key` where the machine is now, secret ones or the others. */
+  function mounted(key: string, secret: boolean): Field[] {
+    const place = placeOf(machine.getSnapshot());
+    return [...(fields.get(key) ?? [])].filter(
+      (field) => field.secret === secret && field.place === place,
+    );
+  }
+
+  /** What the hooks mounted for the secret question `key` hold; undefined where none holds a value. */
+  function typedSecret(key: string): unknown {
+    return mounted(key, true)
+      .map((field) => field.read())
+      .find((value) => value !== undefined);
   }
 
   /** The responses that may go into a draft: never a secret question's. */
@@ -135,27 +176,43 @@ export function createResponseStore(machine: JourneyMachine, drafts: boolean): R
     },
 
     attach(key, field) {
-      fields.set(key, field);
+      const held = fields.get(key) ?? new Set<Field>();
+      fields.set(key, held.add(field));
       return () => {
-        if (fields.get(key) === field) fields.delete(key);
+        held.delete(field);
       };
+    },
+
+    typeSecret(key, from, value) {
+      const element = drawn().get(key);
+      if (element === undefined || !isSecret(element)) return;
+      const hooks = mounted(key, true);
+      if (!hooks.includes(from)) return;
+      for (const field of hooks) field.write(value);
+    },
+
+    shareSecret(key) {
+      const typed = typedSecret(key);
+      if (typed === undefined) return;
+      for (const field of mounted(key, true)) {
+        if (field.read() !== typed) field.write(typed);
+      }
     },
 
     setResponse(key, value) {
       const questions = drawn();
       const element = questions.get(key);
-      const field = fields.get(key);
       // A response is a question's on the drawn screen. A key no question
       // there holds is dropped, so nothing set for a screen not yet drawn, a
       // secret question's above all, is kept here.
       if (element === undefined) return;
       if (isSecret(element)) {
         // A secret question's value reaches its own hook and nothing else.
-        if (field?.secret === true) field.write(value);
+        for (const field of mounted(key, true)) field.write(value);
         return;
       }
       values.set(key, value);
-      if (field !== undefined && !field.secret) field.write(value);
+      for (const field of mounted(key, false)) field.write(value);
       if (drafts) void machine.draft(open(questions));
     },
 
@@ -163,9 +220,8 @@ export function createResponseStore(machine: JourneyMachine, drafts: boolean): R
       const questions = drawn();
       const responses: Responses = {};
       for (const [key, element] of questions) {
-        const field = fields.get(key);
         if (isSecret(element)) {
-          const typed = field?.secret === true ? field.read() : undefined;
+          const typed = typedSecret(key);
           if (typed !== undefined) responses[key] = typed;
           continue;
         }
@@ -176,48 +232,11 @@ export function createResponseStore(machine: JourneyMachine, drafts: boolean): R
     },
 
     clearSecrets() {
-      for (const field of fields.values()) {
-        if (field.secret) field.write(undefined);
+      for (const held of fields.values()) {
+        for (const field of held) {
+          if (field.secret) field.write(undefined);
+        }
       }
     },
   };
-}
-
-/**
- * A question's own hook: what the visitor has typed into `element`, held in
- * React state, and the function that records a new value. For an element
- * that is not a question, the value is undefined and the function does
- * nothing.
- */
-export function useQuestion(
-  store: ResponseStore,
-  element: JourneyElement,
-): { value: unknown; setValue(value: unknown): void } {
-  const key = questionKey(element);
-  const secret = isSecret(element);
-  const [value, setState] = useState<unknown>(() =>
-    key === null ? undefined : store.initial(element),
-  );
-  const held = useRef(value);
-
-  useEffect(() => {
-    if (key === null) return undefined;
-    return store.attach(key, {
-      secret,
-      read: () => held.current,
-      write(next) {
-        held.current = next;
-        setState(() => next);
-      },
-    });
-  }, [store, key, secret]);
-
-  const setValue = useCallback(
-    (next: unknown) => {
-      if (key !== null) store.setResponse(key, next);
-    },
-    [store, key],
-  );
-
-  return { value: key === null ? undefined : value, setValue };
 }

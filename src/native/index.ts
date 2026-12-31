@@ -1,6 +1,6 @@
 // The React Native binding: `@riddler/react/native`.
 //
-// It holds the hook, the registry, the default components React Native draws
+// It holds the hooks, the registry, the default components React Native draws
 // the element types with and the `Journey` component that lays a screen out
 // with them, built from the shared React folder (`src/hooks`), and pauses a
 // waiting Journey's polls while the app is in the background. It is one of
@@ -11,6 +11,7 @@
 // Each binding re-exports the core's public names.
 
 export * from "../core/index.js";
+export { useQuestion } from "../hooks/question.js";
 export type {
   ComponentMap,
   ElementProps,

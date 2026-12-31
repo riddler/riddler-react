@@ -179,6 +179,15 @@ export function createUseJourney(
       machine.getSnapshot,
     );
 
+    // A store the hook no longer answers with keeps no secret: a question
+    // still drawn from a handle kept past a rebuild is emptied, so what was
+    // typed before it can be neither shown nor sent through that handle.
+    const lastStore = useRef(store);
+    useEffect(() => {
+      if (lastStore.current !== store) lastStore.current.clearSecrets();
+      lastStore.current = store;
+    }, [store]);
+
     // One start or resume per machine and per Journey asked for, so a
     // development double effect starts no second Journey. A machine built
     // again for the same Journey asked for - the host changed its sets, its

@@ -47,9 +47,9 @@ DOM a `password` input with `autocomplete="off"`, and on React Native a
 The value still passes through code the package does not own. Check each
 of these in your app:
 
-1. **A component you register for `secret_question`.** It is handed the
-   value and a `setValue`. Do not log its props, put them in your app's
-   state, or send them anywhere.
+1. **A component you register for `secret_question`, or one of your own that
+   calls `useQuestion` for it.** It is handed the value and a `setValue`. Do
+   not log them, put them in your app's state, or send them anywhere.
 2. **Your transport.** A submit's request carries the value in its
    `responses`. If you wrote an adapter (see
    [Supply your own transport](supply-your-own-transport.md)), do not log
