@@ -21,6 +21,7 @@ import {
   type ReactNode,
   StrictMode,
   Suspense,
+  useEffect,
   useLayoutEffect,
   useRef,
 } from "react";
@@ -307,6 +308,15 @@ export function questionSuite(binding: Binding): void {
     };
   }
 
+  /** A host that draws from the first screen's handle for good. */
+  function pinning(draw: Lay): Lay {
+    let pinned: JourneyHandle | null = null;
+    return (one) => {
+      if (pinned === null && one.answer !== null) pinned = one;
+      return draw(pinned ?? one);
+    };
+  }
+
   /** `journey-1` drawn on the patron's details, with the PIN typed. */
   async function onDetails(options: Partial<UseJourneyOptions> = {}, lay: Lay = both) {
     const fake = heldTransport();
@@ -464,6 +474,74 @@ export function questionSuite(binding: Binding): void {
     });
   });
 
+  describe("a registered component that sets its own value", () => {
+    const effects = [
+      ["a passive effect", useEffect],
+      ["a layout effect", useLayoutEffect],
+    ] as const;
+    /** Sets `value` in `effect`, as it mounts or after every render. */
+    function setting(effect: typeof useEffect, value: string, when: "mount" | "render") {
+      let count = 0;
+      const Setting = (props: ElementProps): ReactNode => {
+        const { setValue } = props;
+        count += 1;
+        shown.set("own", { value: props.value, setValue });
+        const set = () => {
+          // Far past where it settles, so a loop ends in a count, not a crash.
+          if (count < 40) setValue(value);
+        };
+        effect(set, when === "mount" ? [] : undefined);
+        return null;
+      };
+      const components = { secret_question: Setting, text_question: Setting };
+      return {
+        components: components as NonNullable<UseJourneyOptions["components"]>,
+        count: () => count,
+      };
+    }
+    const drawList: Lay = (one) =>
+      one.answer?.__typename === "JourneyScreen"
+        ? createElement(ElementList, { handle: one, elements: one.answer.elements })
+        : null;
+
+    // Sabotage: taking an equal value for a new one turns this red.
+    it.each(
+      effects.flatMap(([name, effect]) =>
+        [pin, firstName].map((element) => [name, element.type, effect, element] as const),
+      ),
+    )("after every render, in %s of a %s, settles", async (_name, _type, effect, element) => {
+      const own = setting(effect, secondPin, "render");
+      const fake = heldTransport();
+      const options = { transport: fake.transport, journey: "journey-1" };
+      await render({ ...options, components: own.components }, drawList);
+      await answer(fake, screenOf("patron_details", [element]));
+      expect(shows("own", secondPin)).toBe(true);
+      expect(own.count()).toBeLessThan(5);
+    });
+
+    // Sabotage: a submit that clears every visit's secrets, and not its own
+    // alone, turns this red.
+    it.each(effects)(
+      "as it mounts, in %s, is sent, on a screen a submit reached too",
+      async (_name, effect) => {
+        const own = setting(effect, secondPin, "mount");
+        const fake = heldTransport();
+        const options = { transport: fake.transport, journey: "journey-1" };
+        await render({ ...options, components: own.components }, drawList);
+        await answer(fake, screenOf("patron_details", [pin]));
+        expect(shows("own", secondPin)).toBe(true);
+        await submit();
+        await answer(fake, payload(screenOf("card_choice", [pin])));
+        expect(at(handle())).toBe("journey-1/card_choice");
+        expect(shows("own", secondPin)).toBe(true);
+        await submit();
+        expect(fake.sentKeys()).toEqual([["library_pin"], ["library_pin"]]);
+        await answer(fake, payload(null, [finding]));
+        expect(shows("own", undefined)).toBe(true);
+      },
+    );
+  });
+
   describe("after a submit", () => {
     // Sabotage: a submit that clears nothing turns each of these red, and so
     // does a store that keeps the value too and sends it where the hook holds
@@ -480,6 +558,22 @@ export function questionSuite(binding: Binding): void {
       expect(shows("pin", undefined)).toBe(true);
       await submit();
       expect(fake.responses().map((sent) => "library_pin" in sent)).toEqual([true, false]);
+    });
+
+    // Sabotage: a submit that clears every visit's secrets, and not its own
+    // alone, turns this red.
+    it("a late answer to one Journey's submit leaves the secret typed in the next", async () => {
+      const { fake, options } = await onDetails();
+      await submit();
+      const late = fake.last();
+      await render({ ...options, journey: "journey-2" });
+      await answer(fake, details);
+      await type("pin", secondPin);
+      await run(() => late.resolve(payload(null, [finding])));
+      expect(at(handle())).toBe("journey-2/patron_details");
+      expect(shows("pin", secondPin)).toBe(true);
+      await submit();
+      expect(fake.responses()[1]?.library_pin === secondPin).toBe(true);
     });
 
     it("the secret is cleared when it fails in transit", async () => {
@@ -596,8 +690,9 @@ export function questionSuite(binding: Binding): void {
       expect(fake.sentKeys()).toEqual([[]]);
     });
 
-    // Sabotage: leaving the Journey out of the place turns the second half
-    // red: that host never renders the question between the two screens.
+    // Sabotage: keeping the secret in the store by its key, and reading it back
+    // from there, turns this red. The second host never renders the question
+    // between the two screens.
     it("answers nothing typed in one Journey to another on the same screen key", async () => {
       for (const lay of [both, keeping()]) {
         const { fake, options } = await onDetails({}, lay);
@@ -611,6 +706,46 @@ export function questionSuite(binding: Binding): void {
         expect(fake.sentKeys()).toEqual([[]]);
         await act(async () => root.render(null));
       }
+    });
+
+    // Sabotage: leaving the Journey out of the place turns this red.
+    it("answers what the next Journey presented on the same screen key", async () => {
+      const presenting = (value: string) =>
+        screenOf("patron_details", [{ ...firstName, value }, pin]);
+      let kept: JourneyHandle | null = null;
+      const lay: Lay = (one) => {
+        if (kept === null || one.status === "screen") kept = one;
+        const { answer: drawn } = kept;
+        const element = drawn?.__typename === "JourneyScreen" ? drawn.elements[0] : firstName;
+        return ask(kept, "name", element as object);
+      };
+      const fake = heldTransport();
+      const options = { transport: fake.transport, journey: "journey-1" };
+      await render(options, lay);
+      await answer(fake, presenting("Ada"));
+      expect(shows("name", "Ada")).toBe(true);
+      await render({ ...options, journey: "journey-2" }, lay);
+      await answer(fake, presenting("Grace"));
+      expect(shows("name", "Grace")).toBe(true);
+    });
+
+    // Sabotage: a text response shown only where the machine is turns this red.
+    it("shows what a text question's setter sets, on a handle the host kept", async () => {
+      const { fake } = await onDetails({}, pinning(both));
+      await run(() => handle().back());
+      await answer(fake, payload(card));
+      await type("name", "Ada");
+      expect(shows("name", "Ada")).toBe(true);
+    });
+
+    // Sabotage: a setter of its own for each visit turns this red.
+    it("keeps a text question's setter from screen to screen", async () => {
+      const { fake } = await onDetails();
+      const setter = shown.get("name")?.setValue;
+      await run(() => handle().back());
+      await answer(fake, payload(card));
+      expect(at(handle())).toBe("journey-1/card_choice");
+      expect(shown.get("name")?.setValue).toBe(setter);
     });
 
     // Sabotage: leaving the store out of what the hook holds its value by
@@ -720,6 +855,15 @@ export function questionSuite(binding: Binding): void {
   });
 
   describe("a question that unmounts", () => {
+    // Sabotage: a store that forgets no unmounted hook turns this red.
+    it("takes nothing the host sets for it after", async () => {
+      const { fake, options } = await onDetails();
+      await render(options, (one) => ask(one, "name", firstName));
+      await run(() => handle().setResponse("library_pin", secondPin));
+      await submit();
+      expect(fake.sentKeys()).toEqual([[]]);
+    });
+
     it("drops its secret, which a later mount of the same question does not find", async () => {
       const { fake, options } = await onDetails();
       const kept = shown.get("pin")?.setValue;
@@ -879,14 +1023,14 @@ export function questionSuite(binding: Binding): void {
     // Sabotage: a store that is not told when the machine leaves a screen
     // turns this red: what was typed stays until the host draws the next one.
     it("by nothing, but drawn from a handle the host kept, is emptied as the Journey moves on", async () => {
-      let pinned: JourneyHandle | null = null;
-      const { fake } = await onDetails(components(), (one) => {
-        if (pinned === null && one.answer !== null) pinned = one;
-        return draw(pinned ?? one);
-      });
+      const { fake } = await onDetails(components(), pinning(draw));
       expect(shows("pin", typedPin)).toBe(true);
       await run(() => handle().back());
       await answer(fake, payload(card));
+      expect(shows("pin", undefined)).toBe(true);
+      // Sabotage: a `setResponse` that asks a secret's hook for no place turns
+      // this red.
+      await run(() => handle().setResponse("library_pin", secondPin));
       expect(shows("pin", undefined)).toBe(true);
     });
 

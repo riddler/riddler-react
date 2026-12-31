@@ -16,13 +16,12 @@
 // hold one. After a submit is sent, every secret question's hook is cleared,
 // whether the server took the submit or refused it. Nothing here logs.
 //
-// A hook is registered with the place it was drawn at, the Journey and its
-// screen, and is read and written only while the machine is still there. For
-// a secret question the place is one visit to the screen (`placeOf` in
-// `src/core/journey.ts`), and when the machine leaves a screen every secret
-// question's hook is cleared then and there. Neither waits for React to draw
-// anything: a question that a `Suspense` or an `Activity` hides may not
-// render until the machine is back on its screen.
+// A secret question's hook is registered with the visit to the screen it was
+// drawn at (`placeOf` in `src/core/journey.ts`), and is read and written only
+// while the machine is still there. When the machine leaves a screen every
+// secret question's hook is cleared then and there. Neither waits for React
+// to draw anything: a question that a `Suspense` or an `Activity` hides may
+// not render until the machine is back on its screen.
 //
 // It is internal to the bindings: no entry point exports it.
 
@@ -108,8 +107,11 @@ export interface ResponseStore {
   setResponse(key: string, value: unknown): void;
   /** The responses of every question on the drawn screen, at any depth, secret questions included. */
   collect(): Responses;
-  /** Clears what every mounted secret question's hook holds. */
-  clearSecrets(): void;
+  /**
+   * Clears what the secret questions' hooks hold: those drawn at `place`, or
+   * every one where none is named.
+   */
+  clearSecrets(place?: string | null): void;
 }
 
 /** Builds the store for one Journey's machine. */
@@ -134,11 +136,14 @@ export function createResponseStore(machine: JourneyMachine, drafts: boolean): R
     return isScreen && Array.isArray(answer.elements) ? questionsOn(answer.elements) : new Map();
   }
 
-  /** The hooks mounted for the question `key` where the machine is now, secret ones or the others. */
+  /**
+   * The hooks mounted for the question `key`, secret ones or the others; the
+   * secret ones only where they were drawn at the visit the machine is on.
+   */
   function mounted(key: string, secret: boolean): Field[] {
     const place = placeOf(machine.getSnapshot(), secret);
     return [...(fields.get(key) ?? [])].filter(
-      (field) => field.secret === secret && field.place === place,
+      (field) => field.secret === secret && (!secret || field.place === place),
     );
   }
 
@@ -159,15 +164,15 @@ export function createResponseStore(machine: JourneyMachine, drafts: boolean): R
     return body;
   }
 
-  function clearSecrets(): void {
+  function clearSecrets(place?: string | null): void {
     for (const held of fields.values()) {
       for (const field of held) {
-        if (field.secret) field.write(undefined);
+        if (field.secret && (place === undefined || field.place === place)) field.write(undefined);
       }
     }
   }
 
-  whenLeft(machine, clearSecrets);
+  whenLeft(machine, () => clearSecrets());
 
   return {
     initial(element) {

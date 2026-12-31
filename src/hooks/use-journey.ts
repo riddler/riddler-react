@@ -20,6 +20,7 @@ import {
   createJourneyMachine,
   type JourneyMachine,
   type JourneySnapshot,
+  placeOf,
   pollingNumbers,
 } from "../core/journey.js";
 import type { JourneyTransport } from "../core/transport.js";
@@ -256,13 +257,16 @@ export function createUseJourney(
         findings: [...snapshot.findings],
         blocked: snapshot.blocked,
         submit(outcome) {
-          const before = machine.getSnapshot().pending;
+          const from = machine.getSnapshot();
           const sent = machine.submit(outcome, store.collect());
-          // A submit the core sent clears every secret question, taken or
-          // refused; one it ignored or refused before the transport, as on a
-          // blocked screen, leaves what the visitor typed.
-          if (!before && machine.getSnapshot().pending) {
-            void sent.then(() => store.clearSecrets());
+          // A submit the core sent clears every secret question of the visit
+          // it was made from, taken or refused; one it ignored or refused
+          // before the transport, as on a blocked screen, leaves what the
+          // visitor typed. What is entered on a screen reached meanwhile, by
+          // this submit's own answer or by another Journey, is not its own.
+          if (!from.pending && machine.getSnapshot().pending) {
+            const place = placeOf(from, true);
+            void sent.then(() => store.clearSecrets(place));
           }
         },
         back() {
