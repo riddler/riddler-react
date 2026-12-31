@@ -161,8 +161,8 @@ export function Registration({ journey }: { journey: string }) {
 
 In a screen you lay out, hold each question with
 `useQuestion(handle, element)`, which answers its `value` and a `setValue`: a
-`secret_question` is sent only while that hook is mounted for it, and
-`setResponse` alone does not hold one.
+`secret_question` is sent only while that hook is mounted for it, hidden by a
+`Suspense` or an `Activity` or not, and `setResponse` alone does not hold one.
 
 The text for each state is yours. A waiting Journey is read again after the
 server's retry hint, held to at least 1000 ms and at most 30000 ms, or after

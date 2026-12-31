@@ -8,13 +8,36 @@
 // typed on, the Journey, the screen and the key. A host's component can stay
 // mounted while any of these changes under it, so what is held names its
 // place, and a render at another place starts afresh before it answers: no
-// render sees the last place's value. Nothing here logs.
+// render sees the last place's value. A question React hides may render
+// nothing in between, so the store also clears it as the machine leaves its
+// screen (`responses.ts`). Nothing here logs.
+//
+// What this leans on in React, whose versions differ (the peer range opens at
+// 18.2):
+//
+//   - An insertion effect runs, and is cleaned up, in the commit itself, and
+//     neither a `Suspense` nor an `Activity` that hides the question cleans it
+//     up. So a hidden question stays registered. But before 19.2, React runs
+//     no insertion cleanup for a component unmounted while it was hidden.
+//   - A passive effect is cleaned up on every unmount, a hidden one's
+//     included, but a moment after the commit; and an `Activity` cleans it up
+//     as it hides the question, which is no unmount.
+//
+// `Activity` arrived in 19.2 with the insertion cleanup mended. So where React
+// has it, the insertion cleanup alone unregisters a hook; where it does not,
+// the passive one does too, since there it means an unmount (or development's
+// double effect, whose second run registers the hook again).
 
+import * as React from "react";
 import { useCallback, useEffect, useInsertionEffect, useRef, useState } from "react";
 import type { JourneyElement } from "../core/elements.generated.js";
-import { type Field, isSecret, placeOf, questionKey, type ResponseStore } from "./responses.js";
+import { placeOf } from "../core/journey.js";
+import { type Field, isSecret, questionKey, type ResponseStore } from "./responses.js";
 import type { JourneyHandle } from "./types.js";
 import { internalsOf } from "./use-journey.js";
+
+/** True where this React has `Activity`; asked with `in`, which no bundler warns about. */
+const hasActivity = "Activity" in React;
 
 /** What one question holds, and the question it was typed into. */
 interface Held {
@@ -35,9 +58,10 @@ interface Held {
  * A `secret_question` is sent in a submit only while this hook is mounted for
  * it. What is typed into one is held by this hook alone. It is cleared after
  * a submit the transport was called for, and dropped when the hook unmounts,
- * when another screen or another Journey is drawn, and when an option that
- * restarts the Journey changes. Keeping `value` out of the host's own logs
- * and state is the host's.
+ * when the Journey leaves the screen, when another Journey is drawn, and when
+ * an option that restarts the Journey changes. A question that a `Suspense`
+ * or an `Activity` hides is still mounted. Keeping `value` out of the host's
+ * own logs and state is the host's.
  *
  * Mounted twice for one question, both hold one value. For an element that is
  * not a question, `value` is undefined and `setValue` does nothing.
@@ -49,9 +73,9 @@ export function useQuestion(
   const inner = internalsOf(handle);
   if (inner === undefined) throw new TypeError("the handle was not answered by useJourney");
   const { store, snapshot } = inner;
-  const place = placeOf(snapshot);
   const key = questionKey(element);
   const secret = isSecret(element);
+  const place = placeOf(snapshot, secret);
 
   const afresh = (): Held => ({
     store,
@@ -69,10 +93,9 @@ export function useQuestion(
     setState(held);
   }
 
-  // Registered as React commits, and unregistered as it commits the unmount
-  // or the next place: a passive effect would leave a moment after either in
-  // which a submit could still read what was typed. It is not torn down while
-  // an Activity hides the question, so a submit's clear reaches it there too.
+  // Registered, and unregistered, in the commit itself: a passive effect
+  // would leave a moment after an unmount in which a submit could still read
+  // what was typed.
   const { value } = held;
   const drawn = useRef(value);
   useInsertionEffect(() => {
@@ -92,18 +115,24 @@ export function useQuestion(
       },
     };
     field.current = mounted;
-    const detach = store.attach(key, mounted);
+    store.attach(key, mounted);
     return () => {
-      detach();
+      store.detach(key, mounted);
       field.current = null;
       typed = undefined;
     };
   }, [store, place, key, secret]);
 
-  // A second hook mounted for a secret question starts empty; it takes the
-  // first one's value once both are mounted, and never one that is leaving.
   useEffect(() => {
-    if (key !== null && secret && place !== null) store.shareSecret(key);
+    const mounted = field.current;
+    if (key === null || mounted === null) return undefined;
+    // Registered already, unless development's double effect undid it.
+    store.attach(key, mounted);
+    // A second hook mounted for a secret question starts empty; it takes the
+    // first one's value once both are mounted, and never one that is leaving.
+    if (secret && place !== null) store.shareSecret(key);
+    // The unmount React runs no insertion cleanup for; see the top.
+    return hasActivity ? undefined : () => store.detach(key, mounted);
   }, [store, place, key, secret]);
 
   const setValue = useCallback(

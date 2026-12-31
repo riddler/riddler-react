@@ -245,6 +245,37 @@ const noFindings: readonly JourneyFinding[] = Object.freeze([]);
 const noElementFindings: ReadonlyMap<string, readonly JourneyFinding[]> = new Map();
 const noUndrawn: ReadonlySet<JourneyElement> = new Set();
 
+/**
+ * Where a snapshot is, for the hooks that hold what a visitor types, kept
+ * beside the snapshot, whose shape is public. `screen` holds the Journey and
+ * the screen's key, since two Journeys can share a key. `visit` holds how many
+ * screens the machine had arrived at too, since it can leave a screen and come
+ * back with nothing in the snapshot to tell the two visits apart. A draft's
+ * answer is the same visit.
+ */
+const places = new WeakMap<JourneySnapshot, { readonly screen: string; readonly visit: string }>();
+const departures = new WeakMap<JourneyMachine, Set<() => void>>();
+
+/**
+ * Where `snapshot` is, or null where no screen is drawn: for a secret question
+ * the one visit, which is all its value belongs to, and for another the
+ * Journey and its screen.
+ */
+export function placeOf(snapshot: JourneySnapshot, secret: boolean): string | null {
+  const place = places.get(snapshot);
+  if (place === undefined) return null;
+  return secret ? place.visit : place.screen;
+}
+
+/**
+ * Calls `callback` whenever `machine` leaves a screen, in the same step and
+ * before any subscriber is told. It is not a subscriber: it keeps no waiting
+ * Journey polled, and it is called whether or not anything subscribes.
+ */
+export function whenLeft(machine: JourneyMachine, callback: () => void): void {
+  departures.get(machine)?.add(callback);
+}
+
 const initial: JourneySnapshot = Object.freeze({
   status: "idle",
   journey: null,
@@ -309,9 +340,26 @@ export function createJourneyMachine(options: JourneyMachineOptions): JourneyMac
   // either sent by the chain in flight or starts a new one.
   let drafting: Promise<void> | null = null;
   let held: { body: Responses; token: number } | null = null;
+  // Where the machine is, and how many screens it has arrived at (`places`).
+  let here: string | null = null;
+  let visits = 0;
+  const left = new Set<() => void>();
+
+  /** Records where the snapshot now is, and tells who asked when it left a screen. */
+  function locate(): void {
+    const { answer, journey } = snapshot;
+    const now =
+      answer !== null && isScreen(answer) ? JSON.stringify([journey, screenKey(answer)]) : null;
+    const departed = here !== null && now !== here;
+    if (now !== here && now !== null) visits += 1;
+    here = now;
+    if (now !== null) places.set(snapshot, { screen: now, visit: `${visits} ${now}` });
+    if (departed) for (const callback of left) callback();
+  }
 
   function set(next: Partial<JourneySnapshot>): void {
     snapshot = Object.freeze({ ...snapshot, ...next });
+    locate();
     for (const listener of [...listeners]) {
       // A listener is the host's; one that throws neither stops the others
       // nor leaves the state half made.
@@ -583,7 +631,7 @@ export function createJourneyMachine(options: JourneyMachineOptions): JourneyMac
     });
   }
 
-  return {
+  const machine: JourneyMachine = {
     getSnapshot: () => snapshot,
 
     subscribe(listener) {
@@ -680,6 +728,8 @@ export function createJourneyMachine(options: JourneyMachineOptions): JourneyMac
       updatePoll();
     },
   };
+  departures.set(machine, left);
+  return machine;
 }
 
 /**

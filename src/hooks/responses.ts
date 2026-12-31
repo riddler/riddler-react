@@ -17,14 +17,17 @@
 // whether the server took the submit or refused it. Nothing here logs.
 //
 // A hook is registered with the place it was drawn at, the Journey and its
-// screen, and is read and written only while the machine is still there. So
-// between the moment another screen is answered and the moment React draws
-// it, what was typed on the last screen cannot be sent on the next one.
+// screen, and is read and written only while the machine is still there. For
+// a secret question the place is one visit to the screen (`placeOf` in
+// `src/core/journey.ts`), and when the machine leaves a screen every secret
+// question's hook is cleared then and there. Neither waits for React to draw
+// anything: a question that a `Suspense` or an `Activity` hides may not
+// render until the machine is back on its screen.
 //
 // It is internal to the bindings: no entry point exports it.
 
 import type { JourneyElement } from "../core/elements.generated.js";
-import type { JourneyMachine, JourneySnapshot } from "../core/journey.js";
+import { type JourneyMachine, placeOf, whenLeft } from "../core/journey.js";
 import type { Responses } from "../core/transport.js";
 
 /** riddler's element types that take no response. */
@@ -57,18 +60,6 @@ export function isSecret(element: JourneyElement): boolean {
   return (element as { type?: unknown }).type === secretType;
 }
 
-/**
- * Where `snapshot` is: its Journey and its screen's key as one text, or null
- * where no screen is drawn. Two Journeys can share a screen key, so the key
- * alone does not tell two places apart; a draft's answer keeps both.
- */
-export function placeOf(snapshot: JourneySnapshot): string | null {
-  const { answer, journey } = snapshot;
-  if (answer === null || answer.__typename !== "JourneyScreen") return null;
-  const key = (answer.screen as { key?: unknown } | null)?.key;
-  return JSON.stringify([journey, typeof key === "string" ? key : null]);
-}
-
 /** One mounted question hook, as the store sees it. */
 export interface Field {
   readonly secret: boolean;
@@ -97,8 +88,10 @@ function questionsOn(elements: readonly unknown[]): Map<string, JourneyElement> 
 export interface ResponseStore {
   /** The value a question hook starts with: the response held for it, or the value presented. */
   initial(element: JourneyElement): unknown;
-  /** Mounts a question hook under `key`; answers the function that unmounts it. */
-  attach(key: string, field: Field): () => void;
+  /** Registers a mounted question hook under `key`; registering it twice changes nothing. */
+  attach(key: string, field: Field): void;
+  /** Unregisters it: nothing reads or writes it after. */
+  detach(key: string, field: Field): void;
   /**
    * Records what was typed into the secret question `key` through `from`, in
    * every hook mounted for it; dropped where `from` is no longer mounted or
@@ -143,7 +136,7 @@ export function createResponseStore(machine: JourneyMachine, drafts: boolean): R
 
   /** The hooks mounted for the question `key` where the machine is now, secret ones or the others. */
   function mounted(key: string, secret: boolean): Field[] {
-    const place = placeOf(machine.getSnapshot());
+    const place = placeOf(machine.getSnapshot(), secret);
     return [...(fields.get(key) ?? [])].filter(
       (field) => field.secret === secret && field.place === place,
     );
@@ -166,6 +159,16 @@ export function createResponseStore(machine: JourneyMachine, drafts: boolean): R
     return body;
   }
 
+  function clearSecrets(): void {
+    for (const held of fields.values()) {
+      for (const field of held) {
+        if (field.secret) field.write(undefined);
+      }
+    }
+  }
+
+  whenLeft(machine, clearSecrets);
+
   return {
     initial(element) {
       if (isSecret(element)) return undefined;
@@ -178,9 +181,10 @@ export function createResponseStore(machine: JourneyMachine, drafts: boolean): R
     attach(key, field) {
       const held = fields.get(key) ?? new Set<Field>();
       fields.set(key, held.add(field));
-      return () => {
-        held.delete(field);
-      };
+    },
+
+    detach(key, field) {
+      fields.get(key)?.delete(field);
     },
 
     typeSecret(key, from, value) {
@@ -231,12 +235,6 @@ export function createResponseStore(machine: JourneyMachine, drafts: boolean): R
       return responses;
     },
 
-    clearSecrets() {
-      for (const held of fields.values()) {
-        for (const field of held) {
-          if (field.secret) field.write(undefined);
-        }
-      }
-    },
+    clearSecrets,
   };
 }

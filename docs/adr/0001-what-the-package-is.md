@@ -1202,7 +1202,8 @@ registry draws hold their values with the same hook (`ElementView` in
   a `TypeError` whose message is fixed and names no value (`useQuestion`).
 - **When a secret is sent.** In a submit, and only while the hook is mounted
   for the question on the screen the Journey is on (`collect` in
-  `createResponseStore`, `src/hooks/responses.ts`). A `setValue` kept past the
+  `createResponseStore`, `src/hooks/responses.ts`). A question that a React
+  `Suspense` or `Activity` hides is still mounted. A `setValue` kept past the
   unmount, or past the screen it was answered on, records nothing for a secret
   question (`typeSecret` in the same function).
 - **When a secret is cleared.** After a submit the transport was called for,
@@ -1210,13 +1211,24 @@ registry draws hold their values with the same hook (`ElementView` in
   refused or ignored before the transport leaves it (`createUseJourney` in
   `src/hooks/use-journey.ts`). That is the rule the default components already
   had.
-- **When a secret is dropped.** When the hook unmounts; when another screen or
-  another Journey is drawn, the same question key included; and when the state
-  machine is built again, as a change of a polling number, the sets, the types
-  drawn or the draft setting does. A host's component may stay mounted through
-  any of these, so the hook starts afresh in the render that first sees the
-  change, and no render of the next screen is answered the last one's value
-  (`useQuestion`). A draft's answer keeps the screen, and so keeps the value.
+- **When a secret is dropped.** When the hook unmounts; when the Journey
+  leaves the screen, or the host moves to another Journey, the same question
+  key included; and when the state machine is built again, as a change of a
+  polling number, the sets, the types drawn or the draft setting does. A
+  host's component may stay mounted through any of these, and React may draw
+  nothing meanwhile for one it hides. So what is typed belongs to one visit to
+  the screen (`placeOf` in `src/core/journey.ts`): it is cleared in the step in
+  which the machine leaves the screen (`whenLeft` in the same file), a Journey
+  that comes back to the screen finds the question empty, and no render of the
+  next screen is answered the last one's value (`useQuestion`). A draft's
+  answer keeps the screen, and so keeps the value.
+- **What the unmount leans on.** React before 19.2 runs no insertion-effect
+  cleanup for a component unmounted while it is hidden, so there the hook is
+  unregistered by its passive effect's cleanup too, which React runs a moment
+  after the commit. From 19.2 an `Activity` runs that cleanup as it hides a
+  question, which is no unmount, so there the insertion effect's cleanup alone
+  unregisters it (`useQuestion`). Continuous integration runs the hook's tests
+  on the oldest React the peer range admits as well as on the installed one.
 - **Two hooks mounted for one question hold one value.** What is entered
   through either is in both, a second one mounted later takes a secret the
   first holds, and unmounting either leaves the other's (`typeSecret` and
@@ -1224,7 +1236,21 @@ registry draws hold their values with the same hook (`ElementView` in
 - **What a host does with the `value` it is handed** - logging it, say - is
   the host's, as Decision 8 has it for a replacement component.
 
-One case changes for the default components too. The hook now stays registered
-while a React `Activity` hides its question, where it was unregistered before:
-a submit made while a secret question is hidden sends what was typed into it,
-and the clear after a submit reaches it (`useQuestion`).
+Some answers change for a host that changes nothing, the default components'
+included. That these stand, and that what was typed is dropped as the Journey
+leaves the screen for the package's own questions too, was ruled by the
+operator, 2026-12-31:
+
+- **A question that an `Activity` hides stays registered** (`useQuestion`). A
+  submit made meanwhile sends what was typed into a secret one, where it was
+  left out before, and the clear after a submit reaches it, where it could
+  miss it. A response to any other question set while it is hidden shows when
+  it is revealed, where the earlier value stayed.
+- **A `setValue` kept past its screen or its component** no longer writes to a
+  secret question of the same key (`typeSecret`).
+- **A component that sets a secret as it mounts** now has it sent, where it was
+  dropped, and a response to any other question set at that moment now shows
+  (`useQuestion`).
+- **A key drawn twice** updates in both places, and **a question that changes
+  between a secret and another type** does not carry its value over
+  (`useQuestion`).
