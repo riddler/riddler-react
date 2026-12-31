@@ -1,7 +1,8 @@
 name: CI
 
 # The full quality gate on every pull request and on main, plus the suite on
-# the oldest Node line package.json's `engines.node` admits, plus the release
+# the oldest Node line package.json's `engines.node` admits, plus the question
+# hook's tests on the oldest React its peer range admits, plus the release
 # workflow's handover of the packed tarball from one job to the next. Nothing
 # here publishes, and no job here can ask for an OIDC token.
 #
@@ -203,6 +204,81 @@ jobs:
           echo "node ${have}"
           test "${have%%.*}" = "v${FLOOR}" || { echo "::error::node ${have} is not on the ${FLOOR} line" >&2; exit 1; }
           mise exec "node@${FLOOR}" -- node node_modules/vitest/vitest.mjs run
+
+  oldest-react:
+    name: Question hook on the oldest React the peer range admits
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    # React's versions differ in when they clean up an effect of a question
+    # they had hidden, and the hook that holds a secret unregisters itself by
+    # those cleanups. So its tests run a second time on the oldest React the
+    # package admits, while the gate above runs on the one the lockfile pins.
+    # That React is read out of package.json's peer range and is installed
+    # outside the checkout, for this run alone, with no install script run:
+    # neither package.json nor the lockfile names it.
+    #
+    # Only the hook's own tests run here (`vitest.react-version.config.ts`).
+    # Where that React has no `Activity`, the tests that hide a question with
+    # one are not run; the gate runs them.
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4.3.0
+        with:
+          version: 2026.8.2
+
+      - name: Resolve the toolchain and the pnpm store path
+        id: store
+        run: |
+          set -euo pipefail
+          echo "node=$(mise exec -- node --version)" >> "$GITHUB_OUTPUT"
+          echo "path=$(mise exec -- pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache the pnpm store
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ steps.store.outputs.path }}
+          key: pnpm-${{ runner.os }}-node${{ steps.store.outputs.node }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            pnpm-${{ runner.os }}-node${{ steps.store.outputs.node }}-
+
+      - name: Install dependencies
+        run: mise exec -- pnpm install --frozen-lockfile
+
+      # The `react` peer range is read as its first alternative, `^` and a
+      # major and minor version. Any other shape stops the job.
+      - name: Read the oldest React the peer range admits
+        id: floor
+        run: |
+          set -euo pipefail
+          range="$(jq -er '.peerDependencies.react' package.json)"
+          bound='^\^([0-9]+)\.([0-9]+)( \|\| .+)?$'
+          if [[ ! "$range" =~ $bound ]]; then
+            echo "::error::the react peer range is '${range}', which does not open with a '^major.minor' this job can read" >&2
+            exit 1
+          fi
+          echo "version=${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.0" >> "$GITHUB_OUTPUT"
+
+      - name: Install that React outside the checkout
+        env:
+          REACT: ${{ steps.floor.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir "${RUNNER_TEMP}/react"
+          mise exec -- npm install --prefix "${RUNNER_TEMP}/react" --ignore-scripts --no-audit --no-fund "react@${REACT}" "react-dom@${REACT}"
+
+      # The suite's first test holds the running React to the version the
+      # folder's manifest names, and this step holds that to the floor.
+      - name: Run the question hook's tests on that React
+        env:
+          REACT: ${{ steps.floor.outputs.version }}
+        run: |
+          set -euo pipefail
+          export REACT_DIR="${RUNNER_TEMP}/react"
+          test "$(jq -er .version "${REACT_DIR}/node_modules/react/package.json")" = "$REACT"
+          mise exec -- pnpm exec vitest run --config vitest.react-version.config.ts
 
   tarball:
     name: Release tarball in a second job
