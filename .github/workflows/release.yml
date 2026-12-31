@@ -9,10 +9,11 @@ name: Release
 #   commit is on the default branch, the tag is `v` and the plain
 #   major.minor.patch version package.json states there, and npm does not
 #   already show that version. A tag with a prerelease or a build part is
-#   refused here, before anything is installed or built. Then it installs the
-#   dependencies, runs the full quality gate, packs the tarball, checks its
-#   file list against what npm says the package ships, records its SHA-256 as
-#   this job's output and uploads it as a workflow artifact.
+#   refused here, once the toolchain is installed and before any dependency is
+#   installed or anything is built. Then it installs the dependencies, runs
+#   the full quality gate, packs the tarball, checks its file list against
+#   what npm says the package ships, records its SHA-256 as this job's output
+#   and uploads it as a workflow artifact.
 # - `publish` (contents: read and id-token: write, the only job that holds it)
 #   starts only when `gate` succeeded. It installs node, with the npm that
 #   comes with it, and no dependency; it restores no cache and builds nothing.
