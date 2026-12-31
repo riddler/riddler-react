@@ -77,10 +77,17 @@ Its `fit` is the `resizeMode`: `cover` where it says so, and `contain` where
 it says `contain`, any other name or nothing. A `divider` is a full-width
 line, `StyleSheet.hairlineWidth` high, in mid grey (`#808080`).
 
-In a `row`, give a full-width image or a divider a `weight` in the document:
-it then takes its share of the row in place of the full width. Without one it
-takes the row's whole width, and with other elements beside it the row runs
-past its edge.
+In a `row`, give an image or a divider a `weight` in the document, and give
+one to a `group` that holds either: it then takes its share of the row.
+An `icon` and an `avatar` need none. Any other image, and a divider, without
+one:
+
+- directly in the row and with no finding, takes the row's whole width, and
+  with other elements beside it the row runs past its edge;
+- with a finding beside it, or inside a `group` with no `weight`, is only as
+  wide as the finding or the group's other elements, and has no width where
+  the group holds nothing else. A `banner` takes the row's whole width there
+  too.
 
 To draw either one another way, pass your own component for `image` or
 `divider` in `components`; it replaces the default, style included.
@@ -109,4 +116,4 @@ shows.
 
 Staff at the branch see each onboarding screen drawn with React Native's own
 primitives, styled only where a row lays out its elements and where an image
-or a divider needs a size to be seen.
+or a divider takes its size.

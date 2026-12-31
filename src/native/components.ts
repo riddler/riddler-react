@@ -11,8 +11,9 @@
 // stylesheet to leave a look to, so four things are styled, and nothing
 // else: a `row` lays its elements out side by side with its `align` and
 // `justify`; a row's element takes its `weight` as `flex`; an `image` takes
-// the size its `size` names; and a `divider` is a hairline. Without a size
-// of its own an image or a divider would draw at zero size.
+// the size its `size` names; and a `divider` is a hairline. Unstyled, neither
+// has a height unless it is a row's element and the row stretches it, and a
+// divider has no colour even then.
 //
 // The findings that name an element are drawn beside it, inside one `View`
 // with it; a finding shows its `authorMessage` where it has one, else its
