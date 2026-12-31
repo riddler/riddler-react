@@ -155,8 +155,8 @@ as a source is one the tarball will contain, and every file the manifest's
 entry points name exists and is one the tarball will contain. What the tarball
 will contain is npm's own answer (`npm pack --dry-run`), not a reading of the
 `files` list, so a pattern entry, a negation and a missing list all count the
-way npm counts them. A refusal exits non-zero, which stops the pack or the
-publish before a tarball exists.
+way npm counts them. A refusal exits non-zero, which stops the pack before a
+tarball exists.
 
 The middle property is the other half of the first, not a separate check. The
 build stops embedding source text in its maps only because the `files` list
@@ -177,10 +177,11 @@ from, with nothing in the output to say so. A step telling a person to build
 first is exactly the step a person skips at the end of a release, which is why
 this one refuses instead of reminding.
 
-`prepack` is the hook, chosen for what it fires on. It runs on `npm publish`
-and on `npm pack` alike, so the tarball this checklist's own audits inspect is
-built from the tree as well; and it does not run on an install, so nothing in
-it reaches a routine `pnpm install`. Under this repo's package manager,
+`prepack` is the hook, chosen for what it fires on. It runs on `npm pack`,
+which is where the release workflow and CI build the tarball, and on an
+`npm publish` of a directory; it does not run when a tarball already packed is
+published, and it does not run on an install, so nothing in it reaches a
+routine `pnpm install`. Under this repo's package manager,
 `pnpm publish` runs the hook twice - once itself and once through the pack it
 delegates - so the build runs twice at a publish. That is slower and not
 wrong: the guard is idempotent, and the second run reads the first run's
@@ -200,10 +201,15 @@ publishes on the tag push `CLAUDE.md`'s
 release-prep row already allows, and a failed workflow is re-run from its
 Actions page, never worked round by a local publish.
 
-The workflow does what a publish from a checkout needs for the guard above:
-it installs with `--frozen-lockfile` against the tagged tree's lockfile before
-anything builds, and it runs `npm publish` under `mise exec --`, so npm and the
-guard use the node `mise.toml` pins.
+The workflow is two jobs. The `gate` job installs with `--frozen-lockfile`
+against the tagged tree's lockfile, runs the full gate and then packs, so the
+guard above runs there; it records the tarball's SHA-256. The `publish` job,
+the only one that can ask for the identity npm trusts, installs no dependency
+and publishes that same tarball once its SHA-256 matches. Both run npm under
+`mise exec --`, so npm and the guard use the node `mise.toml` pins. A tag with
+a prerelease or a build part is refused before anything is installed. The
+checks are `scripts/release-checks.mjs`, and `ci.yml` runs the pack and the
+handover between the two jobs on every pull request.
 
 ## The files a release commit touches
 

@@ -1,31 +1,44 @@
 name: Release
 
-# PUBLISHING IS BY NPM TRUSTED PUBLISHING ONLY. No npm token exists anywhere:
-# not in this file and not in the repository's secrets, and nothing here reads
-# one. npm exchanges this run's OIDC identity for a short-lived publish
-# credential, and the publish carries a provenance statement tying the version
-# to this repository, this workflow and the tagged commit. npm accepts the run
-# only once the package's settings on npm name this repository and this file as
-# its trusted publisher.
+# Publishes this package to npm when a version tag is pushed. Nothing else
+# triggers it: no branch push, no pull request, no manual dispatch.
 #
-# A NEW TRUSTED PUBLISHER CONFIGURATION LAPSES unless a publish succeeds within
-# two days of it being set up. So the configuration is made on the day the tag
-# is pushed, and a run refused because the publisher is absent, mistyped or
-# lapsed is corrected on npm and the same run re-run; the tag never moves.
+# Two jobs, each checking out the tagged commit:
 #
-# This workflow runs when a version tag is pushed, and only when three things
-# hold at the tagged commit: it is on the default branch, the tag names the
-# version package.json states there, and npm does not already show that
-# version. Then the full quality gate runs there, and the publish happens only
-# if it is green. Nothing else triggers it - no branch push, no pull request,
-# no manual dispatch. A run that fails before its publish step publishes
-# nothing, and the tag stays where it is. The one manual act is re-running a
-# run whose publish step failed on a registry or network error, from the run's
-# page in the Actions tab.
+# - `gate` (contents: read, and no other permission) stops unless the tagged
+#   commit is on the default branch, the tag is `v` and the plain
+#   major.minor.patch version package.json states there, and npm does not
+#   already show that version. A tag with a prerelease or a build part is
+#   refused here, before anything is installed or built. Then it installs the
+#   dependencies, runs the full quality gate, packs the tarball, checks its
+#   file list against what npm says the package ships, records its SHA-256 as
+#   this job's output and uploads it as a workflow artifact.
+# - `publish` (contents: read and id-token: write, the only job that holds it)
+#   starts only when `gate` succeeded. It installs node, with the npm that
+#   comes with it, and no dependency; it restores no cache and builds nothing.
+#   It makes the tag check and the npm check again, because a re-run of this
+#   job alone does not re-run `gate`; it stops unless node and npm meet the
+#   trusted-publishing floor; and it stops unless the artifact holds one file
+#   with the SHA-256 `gate` recorded. Then it publishes that file.
+#
+# The publish passes npm no token, and nothing here reads a secret: npm is
+# given this run's OIDC identity, and is asked for a provenance statement by
+# name. No GitHub environment is named.
+#
+# A run that fails before its publish step publishes nothing, and no step
+# moves or deletes the tag. A `publish` job that failed on a registry or
+# network error is re-run from the run's page in the Actions tab ("Re-run
+# failed jobs"); it reads the artifact and the SHA-256 the finished `gate` job
+# left, and the artifact is kept for the `retention-days` stated below.
 #
 # This workflow is the only publisher (CLAUDE.md, "Agent authority in this
 # repo"). An agent or a session never runs `npm publish`, and a failed run is
 # re-run from its Actions page, never worked round by a local publish.
+#
+# The checks are scripts/release-checks.mjs, which imports Node built-ins only;
+# test/release-checks.test.ts runs them, and test/release-workflow.test.ts
+# reads this file for which job holds id-token. ci.yml runs the pack, the
+# record, the handover and the verify steps on every pull request.
 #
 # Every action below is pinned to a full commit SHA, with the tag it was
 # resolved from in the trailing comment.
@@ -35,11 +48,9 @@ on:
     tags:
       - "v*.*.*"
 
-# contents: read for the checkout; id-token: write lets the publish step ask
-# GitHub for the OIDC token npm trusts. Every other permission is none.
+# The default for a job; each job also states its own.
 permissions:
   contents: read
-  id-token: write
 
 # One run per tag, and a run in progress is never cancelled: a publish cut
 # off part way is worse than one that finishes.
@@ -48,16 +59,34 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  release:
-    name: Verify, gate and publish
+  gate:
+    name: Verify, gate and pack
     runs-on: ubuntu-latest
     timeout-minutes: 30
+
+    # No id-token: the dependencies and the gate run here.
+    permissions:
+      contents: read
+
+    # The tarball's SHA-256 travels here, apart from the artifact it answers for.
+    outputs:
+      sha256: ${{ steps.record.outputs.sha256 }}
 
     steps:
       # Full history: the ancestry check below walks it.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          ref: ${{ github.sha }}
           fetch-depth: 0
+
+      # The toolchain comes from mise.toml, provisioned by mise itself, so
+      # this run uses the node and pnpm pinned there. No cache is restored in
+      # this workflow: what is packed here is what is published, so it is
+      # built from fresh downloads rather than from what another run stored.
+      - uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4.3.0
+        with:
+          version: 2026.8.2
+          cache: false
 
       # The default branch is read from the push event itself, never written
       # here, so a renamed default branch needs no edit to this file.
@@ -72,70 +101,15 @@ jobs:
       - name: Check the tagged commit is on the default branch
         env:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-        run: |
-          set -euo pipefail
-          commit="$(git rev-parse 'HEAD^{commit}')"
-          if ! git merge-base --is-ancestor "$commit" "origin/${DEFAULT_BRANCH}"; then
-            echo "::error::${GITHUB_REF_NAME} is on ${commit}, which is not on ${DEFAULT_BRANCH}; nothing is published" >&2
-            exit 1
-          fi
-          echo "${GITHUB_REF_NAME} is on ${commit}, which is on ${DEFAULT_BRANCH}"
+        run: mise exec -- node scripts/release-checks.mjs branch --default-branch "$DEFAULT_BRANCH"
 
       - name: Check the tag names the version in package.json
-        run: |
-          set -euo pipefail
-          tag_version="${GITHUB_REF_NAME#v}"
-          file_version="$(jq -er '.version' package.json)"
-          if [ "$tag_version" != "$file_version" ]; then
-            echo "::error::${GITHUB_REF_NAME} names ${tag_version} but package.json at the tagged commit says ${file_version}; nothing is published" >&2
-            exit 1
-          fi
-          echo "${GITHUB_REF_NAME} matches package.json version ${file_version}"
+        run: mise exec -- node scripts/release-checks.mjs tag --tag "$GITHUB_REF_NAME"
 
-      # A version npm already shows is reported, never published again (npm
-      # would refuse a reused version anyway). This also answers a re-run of a
-      # run that did publish. The package name is read from package.json, so
-      # the version checked is the version of the package this run would
-      # publish; the slash in a scoped name is encoded for the registry's
-      # address. This is an anonymous read of the public registry.
+      # A version npm already shows is reported, never published again. This
+      # is an anonymous read of the public registry.
       - name: Check npm does not already show this version
-        run: |
-          set -euo pipefail
-          name="$(jq -er '.name' package.json)"
-          version="${GITHUB_REF_NAME#v}"
-          status="$(curl -sS -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/${name//\//%2F}/${version}")"
-          case "$status" in
-            404) echo "${name} ${version} is not on npm yet" ;;
-            200) echo "::error::${name} ${version} is already on npm; reported, not published again" >&2; exit 1 ;;
-            *) echo "::error::the npm registry answered ${status} for ${name} ${version}; nothing is published" >&2; exit 1 ;;
-          esac
-
-      # --- the toolchain, the cache, the dependencies and the full quality
-      # gate, exactly as ci.yml's gate job runs them.
-
-      # The toolchain comes from mise.toml, provisioned by mise itself, so CI
-      # runs the gate through the same `mise exec --` command an agent runs
-      # locally (.claude/wurk.json gate.full), on the node and pnpm pinned
-      # there. The action installs mise at the version below, runs
-      # `mise install` against mise.toml, and caches the tools.
-      - uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4.3.0
-        with:
-          version: 2026.8.2
-
-      - name: Resolve the toolchain and the pnpm store path
-        id: store
-        run: |
-          set -euo pipefail
-          echo "node=$(mise exec -- node --version)" >> "$GITHUB_OUTPUT"
-          echo "path=$(mise exec -- pnpm store path --silent)" >> "$GITHUB_OUTPUT"
-
-      - name: Cache the pnpm store
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: ${{ steps.store.outputs.path }}
-          key: pnpm-${{ runner.os }}-node${{ steps.store.outputs.node }}-${{ hashFiles('pnpm-lock.yaml') }}
-          restore-keys: |
-            pnpm-${{ runner.os }}-node${{ steps.store.outputs.node }}-
+        run: mise exec -- node scripts/release-checks.mjs registry
 
       - name: Install dependencies
         run: mise exec -- pnpm install --frozen-lockfile
@@ -151,39 +125,107 @@ jobs:
           echo "gate command (.claude/wurk.json gate.full): ${cmd[*]}"
           "${cmd[@]}"
 
-      # --- end of the gate.
-
-      # Trusted publishing needs npm 11.5.1 or later on node 22.14.0 or later.
-      # The node mise.toml pins already carries such an npm; npm is upgraded
-      # here only if it ever does not, and the floor is checked either way.
-      # npm runs under `mise exec --` so it and the publish guard use the node
-      # mise.toml pins.
-      - name: Check npm and node meet the trusted-publishing floor
+      # `prepack` runs scripts/publish-guard.mjs first, which rebuilds the
+      # output from the tree and refuses a bad build before a tarball exists.
+      - name: Pack the tarball
         run: |
           set -euo pipefail
-          at_least() { printf '%s\n%s\n' "$1" "$2" | sort -V -C; }
-          node_floor="22.14.0"
-          npm_floor="11.5.1"
-          node_have="$(mise exec -- node --version)"
-          node_have="${node_have#v}"
-          at_least "$node_floor" "$node_have" || { echo "::error::node ${node_have} is below ${node_floor}" >&2; exit 1; }
-          npm_have="$(mise exec -- npm --version)"
-          if ! at_least "$npm_floor" "$npm_have"; then
-            mise exec -- npm install -g npm@latest
-            npm_have="$(mise exec -- npm --version)"
-          fi
-          at_least "$npm_floor" "$npm_have" || { echo "::error::npm ${npm_have} is below ${npm_floor}" >&2; exit 1; }
-          echo "node ${node_have}, npm ${npm_have}"
+          mkdir "${RUNNER_TEMP}/release"
+          mise exec -- npm pack --pack-destination "${RUNNER_TEMP}/release"
+
+      # npm's file list counts whatever sits in a shipped directory, so a
+      # changed or untracked file is refused before the list is trusted.
+      - name: Check the checkout is still clean
+        run: |
+          set -euo pipefail
+          changed="$(git status --porcelain)"
+          test -z "$changed" || { echo "$changed"; echo "::error::the run left changed or untracked files" >&2; exit 1; }
+
+      - name: Check the tarball and record its SHA-256
+        id: record
+        run: mise exec -- node scripts/release-checks.mjs record --dir "${RUNNER_TEMP}/release"
+
+      # `overwrite` lets a re-run of the whole run replace an earlier
+      # attempt's artifact.
+      - name: Upload the tarball
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-tarball
+          path: ${{ runner.temp }}/release/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 35
+
+  publish:
+    name: Publish to npm
+    needs: gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    # id-token: write lets the publish step ask GitHub for the OIDC token npm
+    # trusts. Every step of this job can reach it, so nothing third-party runs
+    # here but the pinned actions and the toolchain they install.
+    permissions:
+      contents: read
+      id-token: write
+
+    # mise.toml also names pnpm, which this job has no use for.
+    env:
+      MISE_DISABLE_TOOLS: pnpm
+
+    steps:
+      # For package.json, mise.toml and the check script; nothing here fetches
+      # again, so no credential is kept.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      # No cache: one would be written by a run that executes the dependencies.
+      - uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4.3.0
+        with:
+          version: 2026.8.2
+          cache: false
+
+      - name: Check the tag names the version in package.json
+        run: mise exec -- node scripts/release-checks.mjs tag --tag "$GITHUB_REF_NAME"
+
+      # npm comes with the node mise.toml pins. An npm below the floor stops
+      # the run; none is installed here.
+      - name: Check npm and node meet the trusted-publishing floor
+        run: mise exec -- node scripts/release-checks.mjs floor
+
+      - name: Download the tarball
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: release-tarball
+          path: ${{ runner.temp }}/release
+
+      - name: Check the tarball is the one the gate job recorded
+        id: verify
+        env:
+          RECORDED_SHA256: ${{ needs.gate.outputs.sha256 }}
+        run: mise exec -- node scripts/release-checks.mjs verify --dir "${RUNNER_TEMP}/release" --sha256 "$RECORDED_SHA256"
+
+      # Last before the upload: npm's answer can change while the gate runs,
+      # and this also answers a re-run of a run that did publish.
+      - name: Check npm does not already show this version
+        run: mise exec -- node scripts/release-checks.mjs registry
 
       # No token: npm authenticates through this run's OIDC identity.
       # `--provenance` asks for the provenance statement by name, so a publish
       # that could not attach one fails rather than shipping without it.
-      # `prepack` runs scripts/publish-guard.mjs first, which rebuilds the
-      # output from the tree and refuses a bad tarball before anything is
-      # uploaded. The package is scoped and public: package.json's
-      # `publishConfig.access` says so, and `--access` is not repeated here.
+      # Publishing a tarball runs none of the package's scripts, and
+      # `--ignore-scripts` says so. The package is scoped and public:
+      # package.json's `publishConfig.access` says so, and `--access` is not
+      # repeated here.
       - name: Publish to npm
-        run: mise exec -- npm publish --provenance
+        env:
+          TARBALL: ${{ steps.verify.outputs.tarball }}
+        run: |
+          set -euo pipefail
+          test -n "$TARBALL" || { echo "::error::no verified tarball; nothing is published" >&2; exit 1; }
+          mise exec -- npm publish "$TARBALL" --provenance --ignore-scripts
 
       - name: Print the published version's address
         run: |
