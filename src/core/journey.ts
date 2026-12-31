@@ -61,17 +61,35 @@ export const riddlerSet = "riddler.screens/2";
 /** One state of a Journey, as `JourneyMachine.getSnapshot` answers it; a new object on every change. */
 export interface JourneySnapshot {
   readonly status: JourneyStatus;
-  /** The Journey's id, once a start or a resume has named one. */
+  /**
+   * The Journey's id: the one `resume` was called with, or the one the last
+   * start, submit or back was answered with. Null before any of these, while
+   * a start is in flight, and after a start that failed, unless it was
+   * answered with findings.
+   */
   readonly journey: string | null;
   /** The answer drawn: a screen, waiting or done; null in every other status. */
   readonly answer: JourneyAnswer | null;
-  /** Every finding the last submit or back was answered with. */
+  /**
+   * Every finding the last start, submit or back was answered with. A submit
+   * or a back answered with findings keeps the drawn screen; a start answered
+   * with them has no screen to keep, so its status is `failed`. Emptied when a
+   * start or a resume is called, when an answer other than a draft's is drawn,
+   * and when the Journey is refused or fails for any other reason.
+   */
   readonly findings: readonly JourneyFinding[];
   /** The findings whose `elementKey` names an element of the drawn screen, by that key. */
   readonly elementFindings: ReadonlyMap<string, readonly JourneyFinding[]>;
-  /** The findings that name no element of the drawn screen: the screen's own. */
+  /**
+   * The findings that name no element of the drawn screen: the screen's own.
+   * Every finding, where no screen is drawn.
+   */
   readonly screenFindings: readonly JourneyFinding[];
-  /** True while a transport call this machine made has not settled. */
+  /**
+   * True while the latest start, resume, read, submit or back has not
+   * settled; a poll is a read. A draft never sets it, and a call that a later
+   * start or resume overtook no longer counts, settled or not.
+   */
   readonly pending: boolean;
   /**
    * True when the drawn screen holds an element, at any depth of a `group` or
@@ -79,17 +97,22 @@ export interface JourneySnapshot {
    * screen is refused before the transport is called; Back is not blocked.
    * Also true for a waiting answer whose `reason` is `unsupported_elements`:
    * the server will not present the screen to the sets the client names, so
-   * it is shown with the same notice and never polled (ADR-0001, Decision 5).
+   * the answer is never polled (ADR-0001, Decision 5).
    */
   readonly blocked: boolean;
-  /** The elements of the drawn screen the client does not draw, each the object the answer carries. */
+  /**
+   * The elements of the drawn screen the client does not draw, each the
+   * object the answer carries. What such an element itself holds is not
+   * listed beside it.
+   */
   readonly undrawn: ReadonlySet<JourneyElement>;
   /**
-   * Why the Journey is refused or failed; or, with the status still
-   * `screen`, why the last submit or back failed in transit, the drawn
-   * screen kept so the visitor can try the move again; or, with the status
-   * still `waiting`, why the last read failed in transit, the waiting answer
-   * kept and the next poll scheduled. Null otherwise.
+   * Why the Journey is refused or failed, but for a start answered with
+   * findings: its status is `failed`, `findings` says why and this is null.
+   * Or, with the status still `screen`, why the last submit or back failed in
+   * transit, the drawn screen kept so the visitor can try the move again; or,
+   * with the status still `waiting`, why the last read failed in transit, the
+   * waiting answer kept and polled again as before. Null otherwise.
    */
   readonly error: JourneyError | null;
 }
@@ -102,8 +125,8 @@ export interface JourneyMachineOptions {
   sets?: readonly string[];
   /**
    * The element types the client draws; under a React binding, its
-   * registry's keys. An element of any other type, at any depth, is not drawn and blocks the
-   * screen it is on (ADR-0001, Decision 7).
+   * registry's keys. An element of any other type, at any depth, is not
+   * drawn and blocks the screen it is on (ADR-0001, Decision 7).
    */
   draws: Iterable<string>;
   /** How a waiting answer is polled; each field has a default. */
@@ -112,13 +135,25 @@ export interface JourneyMachineOptions {
   drafts?: boolean;
 }
 
-/** How a waiting answer is polled (ADR-0001, Decision 14). */
+/**
+ * How a waiting answer is polled (ADR-0001, Decision 14). A number that is
+ * negative or not finite is replaced by its default.
+ */
 export interface PollingOptions {
-  /** The shortest wait before a poll, in milliseconds; 1000 by default. */
+  /**
+   * The shortest wait an answer's `retryAfterMs` is held to, in milliseconds;
+   * 1000 by default.
+   */
   floorMs?: number;
-  /** The longest wait before a poll, in milliseconds; 30000 by default. */
+  /**
+   * The longest wait an answer's `retryAfterMs` is held to, in milliseconds;
+   * 30000 by default. It wins over a `floorMs` above it.
+   */
   capMs?: number;
-  /** The wait where the answer's `retryAfterMs` is null, in milliseconds; 3000 by default. */
+  /**
+   * The wait where the answer's `retryAfterMs` is null, in milliseconds; 3000
+   * by default. It is held to neither `floorMs` nor `capMs`.
+   */
   nullHintMs?: number;
 }
 
@@ -151,29 +186,31 @@ export interface JourneyMachine {
   /** Reads the Journey `journey`, to draw where it is. */
   resume(journey: string): Promise<void>;
   /**
-   * Reads the current Journey again; ignored while a call is in flight. A
-   * read of a waiting answer that fails in transit keeps the waiting answer,
-   * as a poll does.
+   * Reads the current Journey again; ignored while `pending` is true and
+   * where the machine holds no Journey. A read of a waiting answer that fails
+   * in transit keeps the waiting answer, as a poll does.
    */
   read(): Promise<void>;
   /**
    * Submits the drawn screen with `outcome`; ignored unless a screen is
-   * drawn, it is not blocked and nothing is in flight. `responses` is handed
-   * to the transport and never kept in a snapshot.
+   * drawn, it is not blocked and `pending` is false. `responses` is handed to
+   * the transport and never kept in a snapshot.
    */
   submit(outcome: string, responses: Responses): Promise<void>;
-  /** Goes back from the drawn screen; ignored unless its `moves.back` is true and nothing is in flight. */
+  /** Goes back from the drawn screen; ignored unless its `moves.back` is true and `pending` is false. */
   back(): Promise<void>;
   /**
    * Re-presents the drawn screen against `responses`, what the visitor has
    * typed but not sent (ADR-0001, Decision 12). Ignored unless the host
-   * turned drafts on, the transport has a `draft`, a screen is drawn and no
-   * move is in flight, and for a Journey that answered `DRAFT_NOT_SUPPORTED`.
+   * turned drafts on, the transport has a `draft`, a screen is drawn and
+   * `pending` is false, and for a Journey that answered `DRAFT_NOT_SUPPORTED`.
    * The response of every secret question on the drawn screen is left out
    * before the transport is called. While a draft is in flight, a call is
    * held and only the latest held is sent, once the first settles. The
-   * answer, a screen of the same key, replaces the drawn one; it steps
-   * nothing, and nothing is answered to the visitor when it fails.
+   * answer, a screen of the same key, replaces the drawn one; any other
+   * answer is dropped, and so are a held draft and an answer overtaken by a
+   * later move, read, start or resume. It steps nothing, and nothing is
+   * answered to the visitor when it fails.
    */
   draft(responses: Responses): Promise<void>;
   /**
@@ -185,8 +222,9 @@ export interface JourneyMachine {
   /**
    * Polls again after `pausePolling`: a waiting Journey is read once at
    * once, unless a read is already in flight, and the hint governs after
-   * that; with nothing subscribed, the read is made on the next subscribe.
-   * Ignored unless paused.
+   * that; with nothing subscribed, the read is made on the next subscribe. A
+   * waiting answer that is never polled (`blocked`) is not read. Ignored
+   * unless paused.
    */
   resumePolling(): void;
 }

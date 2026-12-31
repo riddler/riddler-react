@@ -88,8 +88,9 @@ export function resumeRegistration(journey: string, draw: Draw) {
 
 - **Read the state from `getSnapshot`.** `status` says where the Journey is,
   `answer` is the screen, waiting or done answer to draw, and
-  `elementFindings` and `screenFindings` say what the last move was refused
-  for. `journey` is the id to pass to `resume` later.
+  `elementFindings` and `screenFindings` hold the findings the last start,
+  submit or back was answered with. `journey` is the id to pass to `resume`
+  later.
 - **Move with `submit` and `back`.** `submit(outcome, responses)` takes one of
   the screen's `moves.outcomes` and the responses keyed by element key. The
   machine hands the responses to the transport and keeps none of them, so
