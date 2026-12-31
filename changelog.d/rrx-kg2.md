@@ -1,16 +1,21 @@
 ### Added
 
-- `useQuestion(handle, element)`, from `@riddler/react` and `@riddler/react/native`, answers a question's `value` and a `setValue` to a host that lays a screen out itself, so such a screen can now submit a `secret_question`. The hook holds what is typed into a secret question, clears it after a submit the transport was called for, and drops it when it unmounts, when the Journey leaves the screen, when another Journey is drawn and when an option that restarts the Journey changes.
+- `useQuestion(handle, element)`, from `@riddler/react` and `@riddler/react/native`, answers a question's `value` and a `setValue` to a host that lays a screen out itself, so such a screen can now submit a `secret_question`. The hook holds what is typed into a secret question and clears it by the same rules as the package's own elements.
 
 ### Changed
 
-- A `secret_question` that a React `Activity` hides is sent in a submit made while it is hidden. It was left out before.
+- A `secret_question` that a React `Activity` hides is sent in a submit made while it is hidden; it was left out before.
 - A `setValue` kept after its screen or its component is gone no longer writes to a `secret_question`.
-- A custom component that sets a `secret_question`'s value as it mounts now has it sent. It was dropped before.
-- A question that is not secret now shows a response set while an `Activity` hides it or as it mounts, a question key drawn twice updates in both places, and a question that changes between a secret and another type no longer carries its value over.
+- A `secret_question`'s `setValue` is a new function on each visit to its screen, so list it in an effect's dependencies.
+- A custom component that sets a `secret_question`'s value as it mounts now has it sent; it was dropped before.
+- What is typed into a `secret_question` is cleared as soon as an answer, a draft's included, no longer holds that question, so the visitor types it again if the question returns; it could be kept before.
+- A text question drawn from a handle the host kept past a rebuild or a change of Journey shows the new value; before, it showed the old one while a submit sent the new.
+- A response to a question that is not secret, set while an `Activity` hides it or as it mounts, now shows.
+- A question key drawn twice updates in both places.
+- A question that changes between a secret and another type no longer carries its value over.
 
 ### Fixed
 
-- What is typed into a `secret_question` is dropped as the Journey leaves the screen, also while a React `Suspense` or `Activity` hides the question. Before, a Journey that left the screen and came back while a `Suspense` hid the question showed the old value again and sent it.
+- What is typed into a `secret_question` is cleared as the Journey leaves the screen, even while a React `Suspense` hides the question; before, a Journey that came back to the screen could show the old value and send it.
 - A `secret_question` that an `Activity` hides is cleared after a submit like any other.
-- A submit's clear reaches only the visit it was made from, so a `secret_question` answered on the screen that submit drew, or in another Journey, keeps its value.
+- A submit's clear reaches only the screen visit it was made from, so a `secret_question` answered on the screen that submit drew, or in another Journey, keeps its value.

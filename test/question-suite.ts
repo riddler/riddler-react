@@ -193,6 +193,13 @@ export function questionSuite(binding: Binding): void {
 
   beforeEach(() => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    // The test DOM leaves the last event it dispatched on `event`, by which React
+    // 18 ranks an update; a browser holds none between events.
+    Object.defineProperty(globalThis, "event", {
+      value: undefined,
+      configurable: true,
+      writable: true,
+    });
     container = doc.createElement("div") as typeof container;
     root = createRoot(container as unknown as Parameters<typeof createRoot>[0]);
     shown = new Map();
@@ -1032,6 +1039,118 @@ export function questionSuite(binding: Binding): void {
       // this red.
       await run(() => handle().setResponse("library_pin", secondPin));
       expect(shows("pin", undefined)).toBe(true);
+    });
+
+    const open = { ...firstName, key: "library_pin", label: "PIN" };
+    /** What a draft's answer may put in the PIN's place, the screen staying the same. */
+    const gone: [string, object[]][] = [
+      ["takes it off the screen", [firstName]],
+      ["makes it a text question", [firstName, open]],
+    ];
+    /** A draft asked for by a text response, and answered with `elements`. */
+    async function drafted(fake: ReturnType<typeof heldTransport>, elements: object[]) {
+      const next = screenOf("patron_details", elements);
+      handle().setResponse("first_name", `Ada ${fake.of("draft").length}`);
+      await settled();
+      fake.last().resolve(next);
+      await settled();
+      expect(
+        handle().answer === next || internalsOf(handle())?.machine.getSnapshot().answer === next,
+      ).toBe(true);
+    }
+    /** Holds that the PIN typed before is gone: `shown` is only the last render of it. */
+    async function forgotten(fake: ReturnType<typeof heldTransport>) {
+      expect(renders.some((one) => holdsPin(one.value))).toBe(false);
+      expect(shows("pin", undefined)).toBe(true);
+      await submit();
+      expect(fake.responses().some((sent) => holdsPin(sent))).toBe(false);
+    }
+
+    // Sabotage: a store that clears a secret only as the machine leaves its
+    // screen turns these red.
+    describe.each(gone)("where a draft's answer %s and the next puts it back", (_what, without) => {
+      it.each([
+        ["drawn in between", false],
+        ["in one step", true],
+      ])("by nothing, %s, is empty and sends nothing", async (_name, once) => {
+        const { fake } = await onDetails({ ...components(), drafts: true }, draw);
+        renders = [];
+        if (once) {
+          await act(async () => {
+            await drafted(fake, without);
+            renders = [];
+            await drafted(fake, [firstName, pin]);
+          });
+        } else {
+          await act(() => drafted(fake, without));
+          await submit();
+          expect(fake.responses().some((sent) => holdsPin(sent))).toBe(false);
+          await run(() => fake.last().resolve(payload(null, [finding])));
+          await act(() => drafted(fake, [firstName, pin]));
+        }
+        await forgotten(fake);
+      });
+
+      it.each(
+        hiders.flatMap(([by, hide]) =>
+          [false, true].map(
+            (reveal) => [by, reveal ? "revealed" : "hidden", hide, reveal] as const,
+          ),
+        ),
+      )("by %s, %s in between, is empty and sends nothing", async (_by, _name, hide, reveal) => {
+        const lay =
+          (hidden: boolean): Lay =>
+          (one) =>
+            hide(hidden, draw(one));
+        const { fake, options } = await onDetails({ ...components(), drafts: true }, lay(false));
+        await render(options, lay(true));
+        await act(() => drafted(fake, without));
+        if (reveal) {
+          await render(options, lay(false));
+          await render(options, lay(true));
+        }
+        renders = [];
+        await act(() => drafted(fake, [firstName, pin]));
+        await render(options, lay(false));
+        await forgotten(fake);
+      });
+    });
+
+    it("by nothing, keeps its value through a draft's answer that keeps it, and through one that comes too late", async () => {
+      const { fake, options } = await onDetails({ ...components(), drafts: true }, draw);
+      await act(() => drafted(fake, [firstName, pin]));
+      expect(shows("pin", typedPin)).toBe(true);
+      await run(() => handle().setResponse("first_name", "Grace"));
+      const late = fake.last();
+      expect(late.operation).toBe("draft");
+      await submit();
+      await answer(fake, payload(null, [finding]));
+      await type("pin", typedPin);
+      await run(() => late.resolve(screenOf("patron_details", [firstName])));
+      await render(options, draw);
+      expect(shows("pin", typedPin)).toBe(true);
+      await submit();
+      expect(fake.responses()[1]?.library_pin === typedPin).toBe(true);
+    });
+
+    // Sabotage: a clear React has not come to yet, seen by a render, turns
+    // this red where React draws the machine's own change first.
+    it("by nothing, is answered to no render after the answer that takes it off, outside a test's batching", async () => {
+      const { fake } = await onDetails({ ...components(), drafts: true }, draw);
+      const environment = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+      environment.IS_REACT_ACT_ENVIRONMENT = false;
+      try {
+        handle().setResponse("first_name", "Ada");
+        await settled();
+        renders = [];
+        await drafted(fake, [firstName]);
+        await drafted(fake, [firstName, pin]);
+        await new Promise((done) => setTimeout(done, 20));
+        expect(renders.some((one) => holdsPin(one.value))).toBe(false);
+        expect(shows("pin", undefined)).toBe(true);
+      } finally {
+        environment.IS_REACT_ACT_ENVIRONMENT = true;
+      }
     });
 
     // Sabotage: telling two visits to one screen apart by nothing turns this

@@ -5,12 +5,12 @@
 //
 // What the visitor types into a secret question is held here and nowhere
 // else. It belongs to one question at one place: the state machine it was
-// typed on, the Journey, the screen and the key. A host's component can stay
-// mounted while any of these changes under it, so what is held names its
-// place, and a render at another place starts afresh before it answers: no
-// render sees the last place's value. A question React hides may render
-// nothing in between, so the store also clears it as the machine leaves its
-// screen (`responses.ts`). Nothing here logs.
+// typed on, the visit to the Journey's screen, and the key. A host's component
+// can stay mounted while any of these changes under it, and React may draw
+// nothing in between for a question it hides, or draw the change before it
+// comes to a clear. So the store clears the value as the machine moves
+// (`responses.ts`), and what is held names what it was typed at: a render at
+// anything else starts afresh before it answers. Nothing here logs.
 //
 // What this leans on in React, whose versions differ (the peer range opens at
 // 18.2):
@@ -46,6 +46,8 @@ interface Held {
   readonly place: string | null;
   readonly key: string | null;
   readonly secret: boolean;
+  /** `absences` of the key when the value was set; always 0 where the question is not secret. */
+  readonly absences: number;
   readonly value: unknown;
 }
 
@@ -56,14 +58,17 @@ interface Held {
  * `handle` is the object `useJourney` answered, not a copy of it, and
  * `element` is an element of its answer.
  *
- * A `secret_question` is sent in a submit made while this hook is mounted for
- * it. What is typed into one is held by this hook alone. It is cleared after
- * a submit the transport was called for, and dropped when the hook unmounts,
- * when the Journey leaves the screen, when another Journey is drawn, and when
- * an option that restarts the Journey changes. A question that a `Suspense`
- * or an `Activity` hides is still mounted; before React 19.2, one unmounted
- * while hidden is let go just after that commit, not in it. Keeping `value` out of the host's
- * own logs and state is the host's.
+ * What is typed into a `secret_question` is held by this hook alone, and is
+ * sent in a submit made while the hook is mounted for it, hidden by a
+ * `Suspense` or an `Activity` or not. It is cleared after a submit the
+ * transport was called for, when the hook unmounts, as soon as the Journey
+ * leaves the screen or takes an answer that no longer holds the question, and
+ * when an option that restarts the Journey changes. Its `setValue` is a new
+ * function on each visit to the screen. Keeping `value` out of the host's own
+ * logs and state is the host's.
+ *
+ * Before React 19.2, a submit made by code running in the commit that removes
+ * a question a `Suspense` hides still sends its secret.
  *
  * Mounted twice for one question, both hold one value. For an element that is
  * not a question, `value` is undefined and `setValue` does nothing.
@@ -79,16 +84,25 @@ export function useQuestion(
   const secret = isSecret(element);
   const place = placeOf(snapshot, secret);
 
+  const absences = secret && key !== null ? store.absences(key) : 0;
+
   const afresh = (): Held => ({
     store,
     place,
     key,
     secret,
+    absences,
     value: key === null ? undefined : store.initial(element),
   });
   const [state, setState] = useState(afresh);
   let held = state;
-  if (held.store !== store || held.place !== place || held.key !== key || held.secret !== secret) {
+  if (
+    held.store !== store ||
+    held.place !== place ||
+    held.key !== key ||
+    held.secret !== secret ||
+    held.absences !== absences
+  ) {
     // Set while rendering, so React renders again before it draws anything;
     // an effect would clear it only after one render had answered it.
     held = afresh();
@@ -113,6 +127,7 @@ export function useQuestion(
       read: () => typed,
       write(next) {
         typed = next;
+        const absences = secret ? store.absences(key) : 0;
         // The same value again is the same state, so React draws nothing for
         // it: a component may set its value on every render and still settle.
         setState((was) =>
@@ -120,9 +135,10 @@ export function useQuestion(
           was.place === place &&
           was.key === key &&
           was.secret === secret &&
+          was.absences === absences &&
           Object.is(was.value, next)
             ? was
-            : { store, place, key, secret, value: next },
+            : { store, place, key, secret, absences, value: next },
         );
       },
     };

@@ -18,15 +18,16 @@
 //
 // A secret question's hook is registered with the visit to the screen it was
 // drawn at (`placeOf` in `src/core/journey.ts`), and is read and written only
-// while the machine is still there. When the machine leaves a screen every
-// secret question's hook is cleared then and there. Neither waits for React
-// to draw anything: a question that a `Suspense` or an `Activity` hides may
-// not render until the machine is back on its screen.
+// while the machine is still there. It is cleared in the step in which the
+// machine leaves the screen, or takes an answer that no longer holds the
+// question as a secret one. None of this waits for React to draw anything: a
+// question that a `Suspense` or an `Activity` hides may not render until the
+// question is back on the screen.
 //
 // It is internal to the bindings: no entry point exports it.
 
 import type { JourneyElement } from "../core/elements.generated.js";
-import { type JourneyMachine, placeOf, whenLeft } from "../core/journey.js";
+import { type JourneyMachine, placeOf, whenAnswered } from "../core/journey.js";
 import type { Responses } from "../core/transport.js";
 
 /** riddler's element types that take no response. */
@@ -87,6 +88,12 @@ function questionsOn(elements: readonly unknown[]): Map<string, JourneyElement> 
 export interface ResponseStore {
   /** The value a question hook starts with: the response held for it, or the value presented. */
   initial(element: JourneyElement): unknown;
+  /**
+   * How many answers of the screens drawn held no secret question `key`. What
+   * was typed before the last of them is gone, whether or not React has come
+   * to the clear yet.
+   */
+  absences(key: string): number;
   /** Registers a mounted question hook under `key`; registering it twice changes nothing. */
   attach(key: string, field: Field): void;
   /** Unregisters it: nothing reads or writes it after. */
@@ -118,6 +125,8 @@ export interface ResponseStore {
 export function createResponseStore(machine: JourneyMachine, drafts: boolean): ResponseStore {
   const values = new Map<string, unknown>();
   const fields = new Map<string, Set<Field>>();
+  // How many answers held no secret question of a key, by key.
+  const absences = new Map<string, number>();
   // The screen the responses were typed on. A response is the screen's: when
   // another screen is drawn, the responses held for the last one are
   // dropped, and a draft's answer, which keeps the screen's key, keeps them.
@@ -172,7 +181,22 @@ export function createResponseStore(machine: JourneyMachine, drafts: boolean): R
     }
   }
 
-  whenLeft(machine, () => clearSecrets());
+  /** Clears the secret questions the drawn screen does not hold as secret questions. */
+  function clearAbsent(): void {
+    const { answer } = machine.getSnapshot();
+    const elements = answer?.__typename === "JourneyScreen" ? answer.elements : [];
+    const questions = questionsOn(elements);
+    for (const [key, held] of fields) {
+      const element = questions.get(key);
+      if (element !== undefined && isSecret(element)) continue;
+      absences.set(key, (absences.get(key) ?? 0) + 1);
+      for (const field of held) {
+        if (field.secret) field.write(undefined);
+      }
+    }
+  }
+
+  whenAnswered(machine, (left) => (left ? clearSecrets() : clearAbsent()));
 
   return {
     initial(element) {
@@ -182,6 +206,8 @@ export function createResponseStore(machine: JourneyMachine, drafts: boolean): R
       if (key !== null && values.has(key)) return values.get(key);
       return (element as { value?: unknown }).value;
     },
+
+    absences: (key) => absences.get(key) ?? 0,
 
     attach(key, field) {
       const held = fields.get(key) ?? new Set<Field>();
