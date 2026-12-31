@@ -26,7 +26,8 @@
 // `Activity` arrived in 19.2 with the insertion cleanup mended. So where React
 // has it, the insertion cleanup alone unregisters a hook; where it does not,
 // the passive one does too, since there it means an unmount (or development's
-// double effect, whose second run registers the hook again).
+// double effect, whose second run registers the hook again). There, a submit
+// made inside the commit that unmounts a hidden question still reads it.
 
 import * as React from "react";
 import { useCallback, useEffect, useInsertionEffect, useRef, useState } from "react";
@@ -55,12 +56,13 @@ interface Held {
  * `handle` is the object `useJourney` answered, not a copy of it, and
  * `element` is an element of its answer.
  *
- * A `secret_question` is sent in a submit only while this hook is mounted for
+ * A `secret_question` is sent in a submit made while this hook is mounted for
  * it. What is typed into one is held by this hook alone. It is cleared after
  * a submit the transport was called for, and dropped when the hook unmounts,
  * when the Journey leaves the screen, when another Journey is drawn, and when
  * an option that restarts the Journey changes. A question that a `Suspense`
- * or an `Activity` hides is still mounted. Keeping `value` out of the host's
+ * or an `Activity` hides is still mounted; before React 19.2, one unmounted
+ * while hidden is let go just after that commit, not in it. Keeping `value` out of the host's
  * own logs and state is the host's.
  *
  * Mounted twice for one question, both hold one value. For an element that is
@@ -111,7 +113,17 @@ export function useQuestion(
       read: () => typed,
       write(next) {
         typed = next;
-        setState({ store, place, key, secret, value: next });
+        // The same value again is the same state, so React draws nothing for
+        // it: a component may set its value on every render and still settle.
+        setState((was) =>
+          was.store === store &&
+          was.place === place &&
+          was.key === key &&
+          was.secret === secret &&
+          Object.is(was.value, next)
+            ? was
+            : { store, place, key, secret, value: next },
+        );
       },
     };
     field.current = mounted;
@@ -135,6 +147,9 @@ export function useQuestion(
     return hasActivity ? undefined : () => store.detach(key, mounted);
   }, [store, place, key, secret]);
 
+  // Only a secret question's setter is one visit's: another's stays the same
+  // function from screen to screen.
+  const visit = secret ? place : null;
   const setValue = useCallback(
     (next: unknown) => {
       if (key === null) return;
@@ -145,9 +160,9 @@ export function useQuestion(
       // Through this hook's own registration, so a call kept past an unmount
       // or another screen reaches no question.
       const own = field.current;
-      if (own !== null && own.place === place) store.typeSecret(key, own, next);
+      if (own !== null && own.place === visit) store.typeSecret(key, own, next);
     },
-    [store, place, key, secret],
+    [store, visit, key, secret],
   );
 
   return { value, setValue };

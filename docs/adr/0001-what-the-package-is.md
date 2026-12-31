@@ -1200,7 +1200,7 @@ registry draws hold their values with the same hook (`ElementView` in
   with no key - `value` is undefined and `setValue` does nothing. A `handle`
   that is not the object `useJourney` answered, a copy of it included, throws
   a `TypeError` whose message is fixed and names no value (`useQuestion`).
-- **When a secret is sent.** In a submit, and only while the hook is mounted
+- **When a secret is sent.** In a submit made while the hook is mounted
   for the question on the screen the Journey is on (`collect` in
   `createResponseStore`, `src/hooks/responses.ts`). A question that a React
   `Suspense` or `Activity` hides is still mounted. A `setValue` kept past the
@@ -1210,7 +1210,8 @@ registry draws hold their values with the same hook (`ElementView` in
   whether it was taken, refused or failed in transit; a submit the core
   refused or ignored before the transport leaves it (`createUseJourney` in
   `src/hooks/use-journey.ts`). That is the rule the default components already
-  had.
+  had. The clear reaches the visit the submit was made from: a secret entered on
+  the screen its answer draws, or in another Journey, stays.
 - **When a secret is dropped.** When the hook unmounts; when the Journey
   leaves the screen, or the host moves to another Journey, the same question
   key included; and when the state machine is built again, as a change of a
@@ -1221,13 +1222,16 @@ registry draws hold their values with the same hook (`ElementView` in
   which the machine leaves the screen (`whenLeft` in the same file), a Journey
   that comes back to the screen finds the question empty, and no render of the
   next screen is answered the last one's value (`useQuestion`). A draft's
-  answer keeps the screen, and so keeps the value.
+  answer keeps the screen, and so keeps the value while the hook stays mounted,
+  even where one answer takes the question off the screen and the next puts it
+  back.
 - **What the unmount leans on.** React before 19.2 runs no insertion-effect
   cleanup for a component unmounted while it is hidden, so there the hook is
   unregistered by its passive effect's cleanup too, which React runs a moment
-  after the commit. From 19.2 an `Activity` runs that cleanup as it hides a
-  question, which is no unmount, so there the insertion effect's cleanup alone
-  unregisters it (`useQuestion`). Continuous integration runs the hook's tests
+  after the commit: a submit made inside the commit that unmounts a hidden
+  question still sends its secret there. From 19.2 an `Activity` runs that
+  cleanup as it hides a question, which is no unmount, so there the insertion
+  effect's cleanup alone unregisters it (`useQuestion`). Continuous integration runs the hook's tests
   on the oldest React the peer range admits as well as on the installed one.
 - **Two hooks mounted for one question hold one value.** What is entered
   through either is in both, a second one mounted later takes a secret the
