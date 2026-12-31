@@ -1,0 +1,712 @@
+// What `useQuestion` holds for a host that lays a screen out itself, run over
+// both bindings (ADR-0001, Decisions 8, 11 and 12, and the Note of 2026-12-31
+// on the question hook): `question.test.ts` hands it the DOM binding and
+// `native-question.test.ts` the React Native one.
+//
+// The host's screen draws no component of the package. Its questions stay
+// mounted while the screen, the Journey and the state machine change under
+// them, as a host's own may, and each records every value each of its renders
+// was answered, a render React threw away included.
+//
+// What is typed into a secret question is compared, never printed: a check
+// that fails says true or false, and no name holds a typed value.
+
+import {
+  Activity,
+  act,
+  type ComponentType,
+  createElement,
+  Fragment,
+  type ReactNode,
+  StrictMode,
+  useLayoutEffect,
+  useRef,
+} from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
+import type { JourneyElement } from "../src/core/elements.generated.js";
+import type { JourneyAnswer } from "../src/core/envelope.js";
+import { JourneyError, type JourneyTransport, type Responses } from "../src/core/transport.js";
+import type { JourneyHandle, UseJourneyOptions } from "../src/hooks/types.js";
+import { internalsOf } from "../src/hooks/use-journey.js";
+
+/** The part of a binding the suite drives, and the host's own input over its primitive. */
+export interface Binding {
+  useJourney(options: UseJourneyOptions): JourneyHandle;
+  useQuestion(
+    handle: JourneyHandle,
+    element: JourneyElement,
+  ): { value: unknown; setValue(value: unknown): void };
+  Input(props: { value: string; onText(text: string): void }): ReactNode;
+}
+
+type Question = ReturnType<Binding["useQuestion"]>;
+
+const typedPin = ["pin", "typed", "7316"].join("-");
+const secondPin = ["pin", "second", "2048"].join("-");
+const pins = [typedPin, secondPin];
+
+const pin = { type: "secret_question", key: "library_pin", label: "PIN", held: false };
+const firstName = { type: "text_question", key: "first_name", label: "First name" };
+const heading = { type: "heading", key: "details_heading", text: "Your details", level: 1 };
+const row = { type: "row", key: "address_row", elements: [] };
+const asElement = (element: object) => element as unknown as JourneyElement;
+
+function screenOf(key: string, elements: object[] = [heading, firstName, pin], back = true) {
+  return {
+    __typename: "JourneyScreen",
+    screen: { key, title: null },
+    elements,
+    moves: { outcomes: ["details_submitted"], back },
+    progress: null,
+    hash: null,
+  } as unknown as Extract<JourneyAnswer, { __typename: "JourneyScreen" }>;
+}
+const details = screenOf("patron_details");
+const card = screenOf("card_choice");
+const payload = (answer: JourneyAnswer | null, findings: object[] = [], journey = "journey-1") => ({
+  journey,
+  answer,
+  findings,
+});
+const finding = {
+  code: "too_short",
+  message: "is too short",
+  field: null,
+  elementKey: "library_pin",
+  position: null,
+  authorMessage: null,
+};
+
+interface Call {
+  operation: string;
+  request: Record<string, unknown>;
+  resolve(value: unknown): void;
+  reject(reason: unknown): void;
+}
+
+/** A transport whose calls are recorded and held until the test answers them. */
+function heldTransport() {
+  const calls: Call[] = [];
+  const hold = (operation: string) => (request: Record<string, unknown>) =>
+    new Promise((resolve, reject) => {
+      calls.push({ operation, request, resolve, reject });
+    });
+  const transport = Object.fromEntries(
+    ["start", "read", "submit", "back", "draft"].map((name) => [name, hold(name)]),
+  ) as unknown as JourneyTransport;
+  const of = (operation: string) => calls.filter((call) => call.operation === operation);
+  const last = (): Call => {
+    const call = calls[calls.length - 1];
+    if (!call) throw new Error("no call to answer");
+    return call;
+  };
+  const responses = () => of("submit").map((call) => call.request.responses as Responses);
+  /** The keys each submit carried a response for. */
+  const sentKeys = () => responses().map((sent) => Object.keys(sent));
+  return { transport, calls, of, last, responses, sentKeys };
+}
+
+async function settled(): Promise<void> {
+  for (let i = 0; i < 8; i += 1) await Promise.resolve();
+}
+
+/** True where `value` holds a typed secret anywhere a reader could find it. */
+function holdsPin(value: unknown, seen = new Set<unknown>()): boolean {
+  if (typeof value === "string") return pins.some((typed) => value.includes(typed));
+  if (typeof value !== "object" || value === null || seen.has(value)) return false;
+  seen.add(value);
+  if (value instanceof Map || value instanceof Set) return holdsPin([...value], seen);
+  return Reflect.ownKeys(value).some(
+    (key) => holdsPin(String(key), seen) || holdsPin(Reflect.get(value, key), seen),
+  );
+}
+
+export function questionSuite(binding: Binding): void {
+  const { useJourney, useQuestion, Input } = binding;
+  const doc = (globalThis as unknown as { document: { createElement(tag: string): unknown } })
+    .document;
+  let root: Root;
+  let container: { querySelectorAll(selector: string): ArrayLike<unknown> };
+  let consoles: MockInstance[];
+  /** What each mounted question was last answered, by the name the test gives it. */
+  let shown: Map<string, Question>;
+  /** Every value every render was answered, with the screen's place at that render. */
+  let renders: { name: string; at: string; value: unknown }[];
+  let handles: JourneyHandle[];
+
+  beforeEach(() => {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    container = doc.createElement("div") as typeof container;
+    root = createRoot(container as unknown as Parameters<typeof createRoot>[0]);
+    shown = new Map();
+    renders = [];
+    handles = [];
+    consoles = (["log", "info", "debug", "warn", "error"] as const).map((method) =>
+      vi.spyOn(console, method).mockImplementation(() => {}),
+    );
+  });
+
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    const logged = consoles.flatMap((spy) => spy.mock.calls);
+    vi.restoreAllMocks();
+    expect(logged).toEqual([]);
+  });
+
+  const handle = (): JourneyHandle => {
+    const latest = handles[handles.length - 1];
+    if (!latest) throw new Error("the hook never rendered");
+    return latest;
+  };
+  const at = (one: JourneyHandle): string => {
+    const { answer } = one;
+    const screen = answer?.__typename === "JourneyScreen" ? answer.screen.key : one.status;
+    return `${internalsOf(one)?.snapshot.journey}/${screen}`;
+  };
+
+  /** A host's own question: an input over what the hook answers. */
+  function Ask(props: { name: string; handle: JourneyHandle; element: object }): ReactNode {
+    const { name } = props;
+    const question = useQuestion(props.handle, asElement(props.element));
+    shown.set(name, question);
+    renders.push({ name, at: at(props.handle), value: question.value });
+    const { value } = question;
+    return createElement(Input, {
+      value: typeof value === "string" ? value : "",
+      onText: question.setValue,
+    });
+  }
+
+  type Lay = (one: JourneyHandle) => ReactNode;
+  /** The host's screen: always mounted, whatever the Journey's status. */
+  function Host(props: { options: UseJourneyOptions; lay: Lay }): ReactNode {
+    const one = useJourney(props.options);
+    handles.push(one);
+    return props.lay(one);
+  }
+  const ask = (one: JourneyHandle, name = "pin", element: object = pin) =>
+    createElement(Ask, { key: name, name, handle: one, element });
+  const both: Lay = (one) => [ask(one), ask(one, "name", firstName)];
+
+  async function render(options: UseJourneyOptions, lay: Lay = both, strict = false) {
+    const host = createElement(Host, { options, lay });
+    await act(async () => {
+      root.render(strict ? createElement(StrictMode, null, host) : host);
+      await settled();
+    });
+  }
+  async function answer(fake: ReturnType<typeof heldTransport>, value: unknown) {
+    await act(async () => {
+      fake.last().resolve(value);
+      await settled();
+    });
+  }
+  async function run(step: () => void) {
+    await act(async () => {
+      step();
+      await settled();
+    });
+  }
+  const type = (name: string, value: unknown) => run(() => shown.get(name)?.setValue(value));
+  const submit = () => run(() => handle().submit("details_submitted"));
+  const shows = (name: string, value: unknown) => shown.get(name)?.value === value;
+
+  /** A host that keeps its last screen, handle and all, until another is drawn. */
+  function keeping(): Lay {
+    let kept: JourneyHandle | null = null;
+    return (one) => {
+      if (kept === null || one.status === "screen") kept = one;
+      return ask(kept);
+    };
+  }
+
+  /** `journey-1` drawn on the patron's details, with the PIN typed. */
+  async function onDetails(options: Partial<UseJourneyOptions> = {}, lay: Lay = both) {
+    const fake = heldTransport();
+    const all = { transport: fake.transport, journey: "journey-1", ...options };
+    await render(all, lay);
+    await answer(fake, details);
+    await type("pin", typedPin);
+    expect(shows("pin", typedPin)).toBe(true);
+    return { fake, options: all };
+  }
+
+  /** Holds that no render at `place` was answered a typed PIN, and that there was one. */
+  function neverShownAt(place: string) {
+    const there = renders.filter((one) => one.at === place && one.name === "pin");
+    expect(there.length).toBeGreaterThan(0);
+    expect(there.some((one) => holdsPin(one.value))).toBe(false);
+  }
+
+  describe("a screen the host lays out", () => {
+    // Sabotage: a hook that is not registered with the store turns this red.
+    it("submits the secret typed into the host's own input", async () => {
+      const fake = heldTransport();
+      await render({ transport: fake.transport, journey: "journey-1" }, (one) => ask(one));
+      await answer(fake, details);
+      const [input] = Array.from(container.querySelectorAll("input")) as { value: string }[];
+      if (!input) throw new Error("the host drew no input");
+      await run(() => {
+        const { set } = Object.getOwnPropertyDescriptor(
+          Object.getPrototypeOf(input) as object,
+          "value",
+        ) as PropertyDescriptor;
+        set?.call(input, typedPin);
+        const { Event } = globalThis as unknown as {
+          Event: new (type: string, init: object) => unknown;
+        };
+        (input as unknown as { dispatchEvent(event: unknown): void }).dispatchEvent(
+          new Event("input", { bubbles: true }),
+        );
+      });
+      expect(input.value === typedPin).toBe(true);
+      await submit();
+      expect(fake.responses()).toHaveLength(1);
+      expect(Object.keys(fake.responses()[0] ?? {})).toEqual(["library_pin"]);
+      expect(fake.responses()[0]?.library_pin === typedPin).toBe(true);
+      await answer(fake, payload(null, [finding]));
+      expect(input.value === "").toBe(true);
+    });
+
+    // Sabotage: drafting a secret question's value turns this red. The store
+    // and the core each leave it out, so both must be made to send it.
+    it("keeps the secret out of every snapshot, handle, error and draft, on every path", async () => {
+      const { fake } = await onDetails({ drafts: true });
+      const snapshots: unknown[] = [];
+      internalsOf(handle())?.machine.subscribe(() => {
+        snapshots.push(internalsOf(handle())?.machine.getSnapshot());
+      });
+      expect(fake.of("draft")).toHaveLength(0);
+      await type("name", "Ada");
+      expect(fake.of("draft")).toHaveLength(1);
+      await answer(fake, details);
+      expect(shows("pin", typedPin)).toBe(true);
+
+      await submit();
+      await answer(fake, payload(null, [finding]));
+      await type("pin", secondPin);
+      await submit();
+      await run(() => fake.last().reject(new JourneyError("transport", "no answer")));
+      expect(handle().status).toBe("screen");
+      await type("pin", typedPin);
+      await submit();
+      // An adapter that hangs the request it sent on what it rejects with.
+      const { request } = fake.last();
+      await run(() => fake.last().reject(Object.assign(new Error("lost"), { request })));
+      await type("pin", secondPin);
+      await submit();
+      await run(() => fake.last().reject(new JourneyError("refused", "refused")));
+      expect(handle().status).toBe("refused");
+
+      expect(fake.responses().map((sent) => holdsPin(sent))).toEqual([true, true, true, true]);
+      const elsewhere = fake.calls.filter((call) => call.operation !== "submit");
+      expect(elsewhere.map((call) => holdsPin(call.request))).toEqual(elsewhere.map(() => false));
+      expect(snapshots.length).toBeGreaterThan(0);
+      expect(holdsPin(snapshots)).toBe(false);
+      expect(holdsPin(handles)).toBe(false);
+    });
+
+    it("answers a question that is not secret its presented value, then what is entered", async () => {
+      const fake = heldTransport();
+      await render({ transport: fake.transport, journey: "journey-1" }, (one) => {
+        const { answer: drawn } = one;
+        if (drawn?.__typename !== "JourneyScreen") return null;
+        return drawn.elements.map((element) =>
+          ask(one, String((element as { key?: string }).key), element),
+        );
+      });
+      await answer(fake, screenOf("patron_details", [{ ...firstName, value: "Rosa" }, pin]));
+      expect(shown.get("first_name")?.value).toBe("Rosa");
+      await type("first_name", "Ada");
+      expect(shown.get("first_name")?.value).toBe("Ada");
+      await run(() => handle().setResponse("first_name", "Grace"));
+      expect(shown.get("first_name")?.value).toBe("Grace");
+      await run(() => handle().setResponse("library_pin", typedPin));
+      expect(shows("library_pin", typedPin)).toBe(true);
+      await submit();
+      expect(fake.responses()[0]?.first_name).toBe("Grace");
+      expect(fake.responses()[0]?.library_pin === typedPin).toBe(true);
+    });
+
+    it("answers undefined, and records nothing, for an element that is not a question", async () => {
+      const fake = heldTransport();
+      const keyless = { type: "text_question", label: "No key" };
+      await render({ transport: fake.transport, journey: "journey-1" }, (one) => [
+        ask(one, "heading", heading),
+        ask(one, "row", row),
+        ask(one, "keyless", keyless),
+      ]);
+      await answer(fake, screenOf("patron_details", [heading, row, keyless]));
+      for (const name of ["heading", "row", "keyless"]) {
+        await type(name, typedPin);
+        expect(shows(name, undefined), name).toBe(true);
+      }
+      await submit();
+      expect(fake.sentKeys()).toEqual([[]]);
+    });
+
+    it("refuses a handle useJourney did not answer, a copy included, and names no value", async () => {
+      await onDetails();
+      for (const stranger of [{ ...handle() }, pin, typedPin, null]) {
+        let thrown: unknown;
+        const Stray = (): ReactNode => {
+          useQuestion(stranger as unknown as JourneyHandle, asElement(pin));
+          return null;
+        };
+        const stray = createRoot(doc.createElement("div") as Parameters<typeof createRoot>[0]);
+        try {
+          await act(async () => stray.render(createElement(Stray)));
+        } catch (reason) {
+          thrown = reason;
+        }
+        expect(thrown).toBeInstanceOf(TypeError);
+        expect((thrown as Error).message === "the handle was not answered by useJourney").toBe(
+          true,
+        );
+      }
+    });
+  });
+
+  describe("after a submit", () => {
+    // Sabotage: a submit that clears nothing turns each of these red, and so
+    // does a store that keeps the value too and sends it where the hook holds
+    // none.
+    it.each([
+      ["refused with findings", payload(null, [finding])],
+      ["taken, and answered with the same screen", payload(details)],
+    ])("the secret is cleared when it is %s", async (_name, answered) => {
+      const { fake } = await onDetails();
+      await submit();
+      expect(shows("pin", typedPin)).toBe(true);
+      await answer(fake, answered);
+      expect(handle().status).toBe("screen");
+      expect(shows("pin", undefined)).toBe(true);
+      await submit();
+      expect(fake.responses().map((sent) => "library_pin" in sent)).toEqual([true, false]);
+    });
+
+    it("the secret is cleared when it fails in transit", async () => {
+      const { fake } = await onDetails();
+      await submit();
+      await run(() => fake.last().reject(new JourneyError("transport", "no answer")));
+      expect(handle().status).toBe("screen");
+      expect(shows("pin", undefined)).toBe(true);
+    });
+
+    it("the secret is kept when the transport was never called", async () => {
+      const fake = heldTransport();
+      await render({ transport: fake.transport, journey: "journey-1" });
+      await answer(fake, screenOf("patron_details", [pin, { type: "branch_picker", key: "b" }]));
+      expect(handle().blocked).toBe(true);
+      await type("pin", typedPin);
+      await submit();
+      expect(fake.of("submit")).toHaveLength(0);
+      expect(shows("pin", typedPin)).toBe(true);
+    });
+
+    // Sabotage: registering the hook in a passive effect turns this red: an
+    // Activity tears it down, and the clear does not reach it.
+    it("the secret is cleared while an Activity hides its question", async () => {
+      const Hiding = Activity as ComponentType<{
+        mode: "visible" | "hidden";
+        children?: ReactNode;
+      }>;
+      const hiding =
+        (mode: "visible" | "hidden"): Lay =>
+        (one) =>
+          createElement(Hiding, { mode }, ask(one));
+      const { fake, options } = await onDetails({}, hiding("visible"));
+      await submit();
+      await render(options, hiding("hidden"));
+      await answer(fake, payload(null, [finding]));
+      await render(options, hiding("visible"));
+      expect(shows("pin", undefined)).toBe(true);
+    });
+
+    it("the secret is sent and cleared where the submit is made while an Activity hides it", async () => {
+      const Hiding = Activity as ComponentType<{
+        mode: "visible" | "hidden";
+        children?: ReactNode;
+      }>;
+      const { fake, options } = await onDetails({}, (one) =>
+        createElement(Hiding, { mode: "visible" }, ask(one)),
+      );
+      await render(options, (one) => createElement(Hiding, { mode: "hidden" }, ask(one)));
+      await submit();
+      expect(fake.responses()[0]?.library_pin === typedPin).toBe(true);
+      await answer(fake, payload(null, [finding]));
+      await render(options, (one) => createElement(Hiding, { mode: "visible" }, ask(one)));
+      expect(shows("pin", undefined)).toBe(true);
+    });
+  });
+
+  describe("a question that stays mounted", () => {
+    // Sabotage: leaving the place out of what the hook holds its value by
+    // turns this red, and so does clearing it in an effect.
+    it("answers nothing typed on the last screen to any render of the next, the same key included", async () => {
+      const { fake } = await onDetails();
+      await run(() => handle().back());
+      await answer(fake, payload(card));
+      expect(at(handle())).toBe("journey-1/card_choice");
+      neverShownAt("journey-1/card_choice");
+      await submit();
+      expect(fake.sentKeys()).toEqual([[]]);
+      await run(() => shown.get("pin")?.setValue(secondPin));
+      expect(shows("pin", secondPin)).toBe(true);
+    });
+
+    // Sabotage: reading a hook without asking where it was drawn turns this red.
+    it("sends nothing typed on the last screen before React has drawn the next", async () => {
+      const { fake } = await onDetails();
+      const { machine } = internalsOf(handle()) ?? {};
+      const drawnThen = handle();
+      const setThen = shown.get("pin")?.setValue;
+      let sent = false;
+      machine?.subscribe(() => {
+        const { answer: now } = machine.getSnapshot();
+        if (sent || now?.__typename !== "JourneyScreen" || now.screen.key !== "card_choice") return;
+        sent = true;
+        setThen?.(secondPin);
+        drawnThen.setResponse("library_pin", secondPin);
+        drawnThen.submit("details_submitted");
+      });
+      await run(() => drawnThen.back());
+      await answer(fake, payload(card));
+      expect(sent).toBe(true);
+      expect(fake.responses().map((one) => holdsPin(one))).toEqual([false]);
+      expect(fake.of("submit")[0]?.request.screen).toBe("card_choice");
+    });
+
+    it("takes nothing from a setter kept from the last screen", async () => {
+      const { fake } = await onDetails();
+      const kept = shown.get("pin")?.setValue;
+      await run(() => handle().back());
+      await answer(fake, payload(card));
+      await run(() => kept?.(secondPin));
+      expect(shows("pin", undefined)).toBe(true);
+      await submit();
+      expect(fake.sentKeys()).toEqual([[]]);
+    });
+
+    // Sabotage: leaving the Journey out of the place turns the second half
+    // red: that host never renders the question between the two screens.
+    it("answers nothing typed in one Journey to another on the same screen key", async () => {
+      for (const lay of [both, keeping()]) {
+        const { fake, options } = await onDetails({}, lay);
+        renders = [];
+        await render({ ...options, journey: "journey-2" }, lay);
+        await answer(fake, details);
+        expect(at(handle())).toBe("journey-2/patron_details");
+        neverShownAt("journey-2/patron_details");
+        expect(shows("pin", undefined)).toBe(true);
+        await submit();
+        expect(fake.sentKeys()).toEqual([[]]);
+        await act(async () => root.render(null));
+      }
+    });
+
+    // Sabotage: leaving the store out of what the hook holds its value by
+    // turns this red, and so does leaving the last store its secrets.
+    it("empties a question drawn from a handle kept past a rebuild, and starts afresh after it", async () => {
+      const lay = keeping();
+      const { fake, options } = await onDetails({}, lay);
+      const before = handle();
+      await render({ ...options, polling: { floorMs: 2000 } }, lay);
+      expect(handle().status).toBe("loading");
+      expect(shows("pin", undefined)).toBe(true);
+      const read = fake.last();
+      await run(() => before.submit("details_submitted"));
+      expect(fake.sentKeys()).toEqual([[]]);
+      await type("pin", secondPin);
+      renders = [];
+      await run(() => read.resolve(details));
+      expect(handle().status).toBe("screen");
+      neverShownAt("journey-1/patron_details");
+      await submit();
+      expect(fake.sentKeys()).toEqual([[], []]);
+    });
+
+    it.each([
+      ["a polling number", { polling: { floorMs: 2000 } }],
+      ["the sets", { sets: ["library.kinds/1"] }],
+      ["the draft setting", { drafts: true }],
+    ])("answers and sends nothing typed before %s rebuilt the Journey", async (_name, changed) => {
+      const { fake, options } = await onDetails();
+      const before = handle();
+      const kept = shown.get("pin")?.setValue;
+      renders = [];
+      await render({ ...options, ...changed });
+      expect(internalsOf(handle())?.machine).not.toBe(internalsOf(before)?.machine);
+      await answer(fake, details);
+      expect(at(handle())).toBe("journey-1/patron_details");
+      expect(renders.length).toBeGreaterThan(0);
+      expect(renders.some((one) => holdsPin(one.value))).toBe(false);
+      await run(() => kept?.(secondPin));
+      expect(shows("pin", undefined)).toBe(true);
+      await submit();
+      await run(() => before.submit("details_submitted"));
+      expect(fake.responses().map((one) => holdsPin(one))).toEqual([false, false]);
+    });
+
+    it("starts afresh when the host hands it another question", async () => {
+      const cardPin = { ...pin, key: "card_pin" };
+      const lay =
+        (element: object): Lay =>
+        (one) =>
+          ask(one, "pin", element);
+      const fake = heldTransport();
+      const options = { transport: fake.transport, journey: "journey-1" };
+      await render(options, lay(pin));
+      await answer(fake, screenOf("patron_details", [pin, cardPin]));
+      await type("pin", typedPin);
+      renders = [];
+      await render(options, lay(cardPin));
+      expect(renders.some((one) => holdsPin(one.value))).toBe(false);
+      await submit();
+      expect(fake.sentKeys()).toEqual([[]]);
+    });
+
+    // Sabotage: leaving whether the question is secret out of what the hook
+    // holds its value by turns this red.
+    it("answers nothing typed as a secret once a draft presents the key as another type", async () => {
+      const { fake } = await onDetails({ drafts: true }, (one) => {
+        const { answer: drawn } = one;
+        const element =
+          drawn?.__typename === "JourneyScreen"
+            ? drawn.elements.find((each) => (each as { key?: string }).key === "library_pin")
+            : undefined;
+        return [ask(one, "pin", element ?? pin), ask(one, "name", firstName)];
+      });
+      await type("name", "Ada");
+      renders = [];
+      const open = { type: "text_question", key: "library_pin", label: "PIN" };
+      await answer(fake, screenOf("patron_details", [firstName, open]));
+      expect(renders.some((one) => holdsPin(one.value))).toBe(false);
+      await type("name", "Grace");
+      await submit();
+      expect(fake.calls.some((call) => holdsPin(call.request))).toBe(false);
+    });
+
+    it("keeps what was typed through a draft's answer and the host's own renders", async () => {
+      const { fake, options } = await onDetails({ drafts: true });
+      await type("name", "Ada");
+      await answer(fake, screenOf("patron_details", [heading, pin, firstName]));
+      await render({ ...options });
+      expect(shows("pin", typedPin)).toBe(true);
+      await submit();
+      expect(fake.responses()[0]?.library_pin === typedPin).toBe(true);
+    });
+
+    it("holds one value under React's development double mount, and sends it once", async () => {
+      const fake = heldTransport();
+      await render({ transport: fake.transport, journey: "journey-1" }, both, true);
+      await answer(fake, details);
+      await type("pin", typedPin);
+      expect(shows("pin", typedPin)).toBe(true);
+      await submit();
+      expect(fake.responses()).toHaveLength(1);
+      expect(fake.responses()[0]?.library_pin === typedPin).toBe(true);
+      await answer(fake, payload(null, [finding]));
+      expect(shows("pin", undefined)).toBe(true);
+    });
+  });
+
+  describe("a question that unmounts", () => {
+    it("drops its secret, which a later mount of the same question does not find", async () => {
+      const { fake, options } = await onDetails();
+      const kept = shown.get("pin")?.setValue;
+      await render(options, (one) => ask(one, "name", firstName));
+      await submit();
+      await answer(fake, payload(null, [finding]));
+      renders = [];
+      await render(options);
+      await run(() => kept?.(secondPin));
+      expect(shows("pin", undefined)).toBe(true);
+      expect(renders.some((one) => holdsPin(one.value))).toBe(false);
+      await submit();
+      expect(fake.sentKeys()).toEqual([[], []]);
+    });
+
+    it("hands nothing to the mount that takes its place in the same commit", async () => {
+      const { fake, options } = await onDetails();
+      renders = [];
+      await render(options, (one) =>
+        createElement(Ask, { key: "replaced", name: "pin", handle: one, element: pin }),
+      );
+      expect(renders.some((one) => holdsPin(one.value))).toBe(false);
+      await submit();
+      expect(fake.sentKeys()).toEqual([[]]);
+    });
+
+    // Sabotage: registering the hook in a passive effect turns this red: the
+    // unmounted hook is still read in the commit that unmounted it.
+    it("is read by no submit, from the commit that unmounts it on", async () => {
+      const { fake, options } = await onDetails();
+      function Eager(props: { handle: JourneyHandle }): ReactNode {
+        const { submit: send } = props.handle;
+        const sent = useRef(false);
+        useLayoutEffect(() => {
+          if (!sent.current) send("details_submitted");
+          sent.current = true;
+        }, [send]);
+        return null;
+      }
+      await render(options, (one) => createElement(Eager, { handle: one }));
+      expect(fake.sentKeys()).toEqual([[]]);
+    });
+  });
+
+  describe("two mounts of one question", () => {
+    const pair =
+      (...names: string[]): Lay =>
+      (one) =>
+        createElement(Fragment, null, ...names.map((name) => ask(one, name)));
+
+    // Sabotage: keeping one hook per key, the last mounted, turns this red.
+    it("hold one value, whichever is typed into and whichever unmounts", async () => {
+      for (const [left, gone] of [
+        ["first", "second"],
+        ["second", "first"],
+      ] as const) {
+        const fake = heldTransport();
+        const options = { transport: fake.transport, journey: `journey-${left}` };
+        await render(options, pair("first", "second"));
+        await answer(fake, details);
+        await type("first", typedPin);
+        expect([shows("first", typedPin), shows("second", typedPin)]).toEqual([true, true]);
+        await type(gone, secondPin);
+        expect([shows("first", secondPin), shows("second", secondPin)]).toEqual([true, true]);
+        await render(options, pair(left));
+        expect(shows(left, secondPin)).toBe(true);
+        await submit();
+        expect(fake.responses()[0]?.library_pin === secondPin).toBe(true);
+        await answer(fake, payload(null, [finding], `journey-${left}`));
+        expect(shows(left, undefined)).toBe(true);
+      }
+    });
+
+    // Sabotage: dropping the effect that shares the value turns this red.
+    it("hold one value when the second mounts after the first was typed into", async () => {
+      const { fake, options } = await onDetails({}, pair("pin"));
+      await render(options, pair("pin", "second"));
+      expect(shows("second", typedPin)).toBe(true);
+      await submit();
+      await answer(fake, payload(null, [finding]));
+      expect([shows("pin", undefined), shows("second", undefined)]).toEqual([true, true]);
+    });
+
+    it("hold one response where the question is not secret", async () => {
+      const fake = heldTransport();
+      await render({ transport: fake.transport, journey: "journey-1" }, (one) => [
+        ask(one, "first", firstName),
+        ask(one, "second", firstName),
+      ]);
+      await answer(fake, details);
+      await type("second", "Ada");
+      expect([shown.get("first")?.value, shown.get("second")?.value]).toEqual(["Ada", "Ada"]);
+      await submit();
+      expect(fake.responses()).toEqual([{ first_name: "Ada" }]);
+    });
+  });
+}

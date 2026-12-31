@@ -1166,3 +1166,65 @@ for a host of either binding; the core's own option already gave it to a host
 with no React. Of the second item of "What this does not decide", the
 options' names are decided here; the notice's sentence and an element's class
 are not this Note's.
+
+## Note, 2026-12-31: the question hook, for a screen a host lays out itself
+
+A secret question's value lives only in a mounted question hook (Decision
+11), and only the package's own element renderer mounted one, so a host that
+laid a screen out itself could not submit a screen holding a
+`secret_question`. That such a host calls that hook, exported as
+`useQuestion(handle, element)` and answering the value and a setter, that the
+host keeps its layout, and that the package holds the secret and clears it
+after a submit, was ruled by the operator, 2026-12-31. The rest of this Note
+is this record's own reading, taken the same day. The record stays
+`proposed`.
+
+Both `@riddler/react` and `@riddler/react/native` export it (`useQuestion` in
+`src/hooks/question.ts`), as the package declares it:
+
+```ts
+export declare function useQuestion(
+  handle: JourneyHandle,
+  element: JourneyElement,
+): { value: unknown; setValue(value: unknown): void };
+```
+
+It is the only public hook beside `useJourney`. `@riddler/react/core` does not
+export it, so a host with no React is not served by it. The elements the
+registry draws hold their values with the same hook (`ElementView` in
+`src/hooks/elements.ts`).
+
+- **What it answers.** `value` is what the visitor has entered, or else the
+  value the server presented; for a `secret_question`, only what the visitor
+  has typed. For an element that is not a question - a heading, a row, one
+  with no key - `value` is undefined and `setValue` does nothing. A `handle`
+  that is not the object `useJourney` answered, a copy of it included, throws
+  a `TypeError` whose message is fixed and names no value (`useQuestion`).
+- **When a secret is sent.** In a submit, and only while the hook is mounted
+  for the question on the screen the Journey is on (`collect` in
+  `createResponseStore`, `src/hooks/responses.ts`). A `setValue` kept past the
+  unmount, or past the screen it was answered on, records nothing for a secret
+  question (`typeSecret` in the same function).
+- **When a secret is cleared.** After a submit the transport was called for,
+  whether it was taken, refused or failed in transit; a submit the core
+  refused or ignored before the transport leaves it (`createUseJourney` in
+  `src/hooks/use-journey.ts`). That is the rule the default components already
+  had.
+- **When a secret is dropped.** When the hook unmounts; when another screen or
+  another Journey is drawn, the same question key included; and when the state
+  machine is built again, as a change of a polling number, the sets, the types
+  drawn or the draft setting does. A host's component may stay mounted through
+  any of these, so the hook starts afresh in the render that first sees the
+  change, and no render of the next screen is answered the last one's value
+  (`useQuestion`). A draft's answer keeps the screen, and so keeps the value.
+- **Two hooks mounted for one question hold one value.** What is entered
+  through either is in both, a second one mounted later takes a secret the
+  first holds, and unmounting either leaves the other's (`typeSecret` and
+  `shareSecret` in `createResponseStore`).
+- **What a host does with the `value` it is handed** - logging it, say - is
+  the host's, as Decision 8 has it for a replacement component.
+
+One case changes for the default components too. The hook now stays registered
+while a React `Activity` hides its question, where it was unregistered before:
+a submit made while a secret question is hidden sends what was typed into it,
+and the clear after a submit reaches it (`useQuestion`).

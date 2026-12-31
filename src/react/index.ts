@@ -1,6 +1,6 @@
 // The React DOM binding: `@riddler/react`.
 //
-// It holds the hook, the registry, one unstyled default component per
+// It holds the hooks, the registry, one unstyled default component per
 // element type and the `Journey` component that lays a screen out with them,
 // built from the shared React folder (`src/hooks`), and pauses a waiting
 // Journey's polls while the page is hidden. It is one of the two binding
@@ -12,6 +12,7 @@
 // Each binding re-exports the core's public names.
 
 export * from "../core/index.js";
+export { useQuestion } from "../hooks/question.js";
 export type {
   ComponentMap,
   ElementProps,

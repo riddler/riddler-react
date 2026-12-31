@@ -13,7 +13,7 @@
 import { createElement, Fragment, type ReactNode, useCallback } from "react";
 import type { JourneyElement } from "../core/elements.generated.js";
 import type { JourneyFinding } from "../core/envelope.js";
-import { useQuestion } from "./responses.js";
+import { useQuestion } from "./question.js";
 import type { ElementProps, JourneyHandle } from "./types.js";
 import { internalsOf } from "./use-journey.js";
 
@@ -52,8 +52,8 @@ export function ElementView(props: { handle: JourneyHandle; element: JourneyElem
   const { handle, element } = props;
   const inner = internalsOf(handle);
   if (inner === undefined) throw new TypeError("the handle was not answered by useJourney");
-  const { store, snapshot, components } = inner;
-  const { value, setValue } = useQuestion(store, element);
+  const { snapshot, components } = inner;
+  const { value, setValue } = useQuestion(handle, element);
   const { type, key, outcome, elements } = element as {
     type?: unknown;
     key?: unknown;

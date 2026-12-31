@@ -29,7 +29,7 @@ const coreTypes = [
   "Responses",
   "RiddlerElement",
 ];
-const bindingValues = [...coreValues, "Journey", "defaultComponents", "useJourney"];
+const bindingValues = [...coreValues, "Journey", "defaultComponents", "useJourney", "useQuestion"];
 const bindingTypes = [
   ...coreTypes,
   "ComponentMap",
@@ -105,5 +105,20 @@ describe("the polling options", () => {
       const type = checker.getTypeOfSymbol(field);
       expect(checker.typeToString(checker.getNonNullableType(type)), field.name).toBe("number");
     }
+  });
+});
+
+describe.each(["src/react/index.ts", "src/native/index.ts"])("useQuestion from %s", (entry) => {
+  // Sabotage: taking the internal store in place of the handle, or naming a
+  // type of its own for what it answers, turns this red.
+  it("takes the handle and an element, and answers a value and its setter", () => {
+    const symbol = exportsOf(entry).get("useQuestion");
+    if (!symbol) throw new Error(`${entry} exports no useQuestion`);
+    const [signature, ...others] = checker.getTypeOfSymbol(symbol).getCallSignatures();
+    if (!signature) throw new Error("useQuestion is not a function");
+    expect(others).toEqual([]);
+    expect(checker.signatureToString(signature)).toBe(
+      "(handle: JourneyHandle, element: JourneyElement): { value: unknown; setValue(value: unknown): void; }",
+    );
   });
 });
