@@ -46,14 +46,44 @@ The React Native `Journey` takes the hook's options and four of the DOM
 `Journey`'s props, with the same defaults: `unknownText`, `backLabel`,
 `progressLabel` and `heldText` (see
 [Render a Journey in a React app](render-a-journey-in-react.md#change-what-the-component-shows)).
-It takes no `className`: nothing is styled on React Native but a `row`,
-which lays its elements out side by side with its `align` and `justify`, and
-a row's element, which takes its `weight` as `flex`. For any other look,
-replace or wrap a default component (see
+It takes no `className`. Nothing is styled on React Native but:
+
+- a `row`, which lays its elements out side by side with its `align` and
+  `justify`;
+- a row's element, which takes its `weight` as `flex`;
+- an `image` and a `divider`, which draw at the sizes
+  [below](#what-the-image-and-divider-defaults-draw).
+
+For any other look, replace or wrap a default component (see
 [Draw your own element types and replace a default](draw-your-own-element-types.md)).
 
 `baseUrl`, `timeZone` and `zoneOffset` work as on the DOM: they are read by
 the default components `Journey` draws, not by `useJourney`.
+
+## What the image and divider defaults draw
+
+An `image` takes its style from its `size`:
+
+| `size` | Width | Height |
+|---|---|---|
+| `icon` | 24 | 24 |
+| `avatar` | 48 | 48 |
+| `small` | full | 120 |
+| `medium`, none, or any other | full | 200 |
+| `large` | full | 320 |
+| `banner` | full | a third of the width |
+
+Its `fit` is the `resizeMode`: `cover` where it says so, and `contain` where
+it says `contain`, any other name or nothing. A `divider` is a full-width
+line, `StyleSheet.hairlineWidth` high, in mid grey (`#808080`).
+
+In a `row`, give a full-width image or a divider a `weight` in the document:
+it then takes its share of the row in place of the full width. Without one it
+takes the row's whole width, and with other elements beside it the row runs
+past its edge.
+
+To draw either one another way, pass your own component for `image` or
+`divider` in `components`; it replaces the default, style included.
 
 ## What the question defaults draw
 
@@ -78,4 +108,5 @@ shows.
 ## Result
 
 Staff at the branch see each onboarding screen drawn with React Native's own
-primitives, styled only where a row lays out its elements.
+primitives, styled only where a row lays out its elements and where an image
+or a divider needs a size to be seen.
