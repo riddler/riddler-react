@@ -4,7 +4,10 @@
 //   node scripts/publish-guard.mjs
 //
 // This runs as the package's `prepack` script, so it runs on `npm pack` and
-// on `npm publish` alike and on neither `npm install` nor `pnpm install`.
+// on an `npm publish` of a directory alike, and on neither `npm install` nor
+// `pnpm install`. Publishing a tarball that is already packed does not run it:
+// the release workflow packs in one job, where this runs, and publishes that
+// tarball in another, where it does not.
 // That placement is the whole design: publishing is the one irreversible act
 // here - a version number cannot be republished, and retiring it does not
 // free it - while installing happens on every machine many times a day and

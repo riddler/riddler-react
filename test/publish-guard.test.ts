@@ -1,7 +1,7 @@
 // What the package ships, and the publish guard's checks of a build, without a
 // pack. No packaging tool runs here: a pack, a dry run included, is not
-// something this repository's sessions run, and the release workflow's own
-// publish is the first time the guard runs end to end.
+// something this repository's sessions run. The guard runs end to end where the
+// tarball is packed: in CI's gate job and in the release workflow's.
 //
 // Two halves. The first reads package.json's `files` list against the tree:
 // every entry is a literal path, the list is the five the package ships, and
