@@ -19,9 +19,7 @@ package is, and why, is recorded in
 
 ## Install
 
-No code is published yet: every version on the registry is a 0.0.0
-placeholder, and the latest is 0.0.0. When the first real version is
-published, the install will be:
+Install it from npm:
 
 ```bash
 pnpm add @riddler/react@^0.1.0
