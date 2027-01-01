@@ -19,6 +19,7 @@ import {
   type JourneyScreenAnswer,
   type JourneySnapshot,
   supportsFor,
+  whenAnswered,
 } from "../src/core/journey.js";
 import { JourneyError, type JourneyTransport } from "../src/core/transport.js";
 
@@ -604,6 +605,44 @@ describe("what the host is never handed", () => {
     await fake.answer(payload(nameScreen));
     expect(seen.map((snapshot) => snapshot.status)).toEqual(["loading", "screen"]);
     expect(machine.getSnapshot()).toMatchObject({ status: "screen", pending: false });
+  });
+
+  // Sabotage: telling a hearer a microtask late turns this red, and so does
+  // telling it after the subscribers.
+  it("tells who asked of an answer in its own step, before any subscriber", async () => {
+    const { fake, machine } = await onNameScreen();
+    const order: string[] = [];
+    const key = () => {
+      const { answer } = machine.getSnapshot();
+      return answer?.__typename === "JourneyScreen" ? answer.screen.key : null;
+    };
+    machine.subscribe(() => order.push(`subscriber at ${key()}`));
+    whenAnswered(machine, (left) => {
+      order.push(`told at ${key()}, left ${left}`);
+      return [() => order.push("after")];
+    });
+    void machine.submit("next", {});
+    expect(order).toEqual(["subscriber at patron_name"]);
+    order.length = 0;
+    await fake.answer(payload(pinScreen));
+    expect(order).toEqual(["told at library_pin, left true", "subscriber at library_pin", "after"]);
+  });
+
+  // Sabotage: calling a hearer, or what it left to do, with no guard turns
+  // this red: the Journey fails, and the second is never called.
+  it("is not stopped by a hearer that throws, or by what one left to do", async () => {
+    const { fake, machine } = await onNameScreen();
+    const called: string[] = [];
+    const broken = () => {
+      throw new Error("the host's component");
+    };
+    whenAnswered(machine, broken);
+    whenAnswered(machine, () => [broken, () => called.push("after")]);
+    machine.subscribe(() => called.push("subscriber"));
+    void machine.submit("next", {});
+    await fake.answer(payload(pinScreen));
+    expect(called).toEqual(["subscriber", "subscriber", "after"]);
+    expect(machine.getSnapshot()).toMatchObject({ status: "screen", answer: pinScreen });
   });
 
   it("knows the one refusal from another copy of the package", async () => {

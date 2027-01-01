@@ -1209,7 +1209,7 @@ registry draws hold their values with the same hook (`ElementView` in
   was made from (`createUseJourney` in `src/hooks/use-journey.ts`). As soon as
   the Journey takes an answer that no longer holds the question as a
   `secret_question` under its key, and as soon as it leaves the screen
-  (`whenAnswered` in `src/core/journey.ts`, `clearAbsent` in
+  (`whenAnswered` in `src/core/journey.ts`, `clearEnded` in
   `createResponseStore`). When the state machine is built again, as a change
   of a polling number, the sets, the types drawn or the draft setting does.
   And when the hook unmounts. None of the clears an answer causes waits for
@@ -1222,9 +1222,13 @@ registry draws hold their values with the same hook (`ElementView` in
   screen.
 - **One limit, before React 19.2.** Those versions run no insertion-effect
   cleanup for a component unmounted while a `Suspense` hides it, so there the
-  hook is let go by its passive effect's cleanup, just after the commit: a
-  submit made by code running in the commit that removes the hidden question
-  still sends its secret (`useQuestion`).
+  hook of such a question is let go by its passive effect's cleanup
+  (`useQuestion`). From the commit that removes the hidden question until
+  React runs that commit's passive effects, a submit still sends its secret.
+  That outlasts the commit: a visitor's own click or key press can land in it,
+  as well as code the commit runs. It has no fixed length, and a busy page
+  makes it longer. A question no `Suspense` hides is let go in the commit
+  itself.
 - **Two hooks mounted for one question hold one value.** What is entered
   through either is in both, a second one mounted later takes a secret the
   first holds, and unmounting either leaves the other's (`typeSecret` and
@@ -1233,8 +1237,10 @@ registry draws hold their values with the same hook (`ElementView` in
   the host's, as Decision 8 has it for a replacement component.
 
 These rules hold for the elements the registry draws too, so a host that
-changes nothing sees these answers change. That each stands, and the limit
-above, was ruled by the operator, 2026-12-31:
+changes nothing sees these answers change. That each stands, and that the
+limit above is accepted, was ruled by the operator, 2026-12-31; that it is
+accepted for as long as this Note says it lasts was ruled by the operator,
+2027-01-01:
 
 - A secret question that an `Activity` hides is sent in a submit and then
   cleared, where it was left out and could stay.
