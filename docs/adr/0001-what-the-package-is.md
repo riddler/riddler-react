@@ -1204,62 +1204,77 @@ registry draws hold their values with the same hook (`ElementView` in
   the question on the screen the Journey is on (`collect` in
   `createResponseStore`, `src/hooks/responses.ts`). A question that a React
   `Suspense` or `Activity` hides is still mounted.
-- **When a secret is cleared.** After a submit the transport was called for,
-  taken, refused or failed in transit, for the visit to the screen the submit
-  was made from (`createUseJourney` in `src/hooks/use-journey.ts`); React 18
-  can draw the value once more after that clear, though no submit sends it. As
-  soon as the Journey takes an answer that no longer holds the question as a
-  `secret_question` under its key, and as soon as it leaves the screen
-  (`whenAnswered` in `src/core/journey.ts`, `clearEnded` in
-  `createResponseStore`); findings that name another Journey leave it too. And
-  when the hook unmounts. None of the clears an answer causes waits for React
-  to draw it, and no render is answered a value cleared by one
-  (`useQuestion`); a draft's answer that keeps the question keeps the value.
-- **When the state machine is built again**, as a change of a polling number,
-  the sets, the types drawn or the draft setting does, a secret is cleared in
-  the commit of that change (`createUseJourney`, `end` in
-  `createResponseStore`). From that commit on, a handle the host kept from
-  before sends nothing typed before it, and no render is answered it, inside a
-  hidden `Activity` too. A change React has not committed has cleared nothing:
-  inside a `Suspense` that stays suspended, React commits none. What is typed
-  afterwards into a question still drawn from that handle is held for that
-  handle, and its submit sends it.
-- **When the `journey` or `start` option changes**, the Journey leaves the
-  screen as React runs the effect that asks for the other one
-  (`createUseJourney`), which comes after the commit, and inside a hidden
-  `Activity` only once it is shown. Until then the handle is the last
-  Journey's, and a submit sends that Journey its secret. Unmounting the
-  component that calls `useJourney` clears nothing by itself: a question drawn
-  elsewhere from its handle still holds its secret, and a submit sends it.
+- **When a secret is cleared.** At each of these, within the limits listed
+  after them. Once it is cleared, no submit sends it:
+  - after a submit the transport was called for, taken, refused or failed in
+    transit, for the visit to the screen it was made from (`createUseJourney`
+    in `src/hooks/use-journey.ts`). On React 18 the value can still be drawn
+    for a time after that clear;
+  - when the Journey takes an answer, a draft's included, that no longer
+    holds the question as a `secret_question` under its key, and when it
+    leaves the screen (`clearEnded` in `createResponseStore`). A draft's
+    answer that keeps the question keeps the value;
+  - when no hook is mounted for the question any more (`useQuestion`);
+  - when a change of `polling`, `sets`, `drafts` or the types drawn builds the
+    state machine again, for a question still drawn from a handle of the
+    machine it replaces too (`createUseJourney`, `end` in
+    `createResponseStore`).
+- **When a typed secret is still sent.** Until the clear has come, a submit can
+  still send the secret. These are the limits:
+  1. A change React has not applied has cleared nothing. Inside a `Suspense`
+     that stays suspended, a question the host removed, or the state machine a
+     changed option builds again, can still be as it was.
+  2. A submit the host's own code makes while React is applying an update, or
+     just as a submit settles, can come before the clear that goes with it. It
+     can in the update that applies a rebuild (from a ref callback, say), in
+     one that takes the question away or hands its hook another (from a layout
+     effect's cleanup), and as a submit settles with the Journey still on its
+     screen (from the host's transport, or from an effect as the answer is
+     drawn).
+  3. When a change of `journey` or `start` asks for another Journey, the
+     Journey leaves its screen only once React runs the effect that asks
+     (`createUseJourney`), and inside a hidden `Activity` only once that is
+     shown. A submit made before then goes to the last Journey, the one the
+     secret was typed for, and can carry it.
+  4. Unmounting the component that calls `useJourney` clears nothing by
+     itself: a question drawn elsewhere from its handle still holds its
+     secret, and a submit sends it.
+  5. What is typed after a rebuild into a question still drawn from a handle
+     of the last state machine is held for that handle, through later rebuilds
+     too, and a submit through that handle sends it.
+  6. Before React 19.2, a question removed while a `Suspense` hides it counts
+     as mounted until React runs the passive effects of the commit that
+     removed it (`useQuestion`). That outlasts the commit: a visitor's own
+     click or key press can land in it. It has no fixed length, and a busy
+     page makes it longer.
+
+  A case like these is accepted where all three of these hold: the secret goes
+  only to the Journey and the screen it was typed for; 0.1.0 does the same, or
+  the case exists only with this hook or with a handle from before a change;
+  and this record states it. That rule, and with it the second limit for all
+  but a rebuild, was ruled by the operator, 2027-01-01. That the first, third,
+  fourth and fifth are accepted, and the second for a rebuild, was ruled by the
+  operator, 2027-01-01. That the sixth is accepted was ruled by the operator,
+  2026-12-31, and for as long as this Note says it lasts, 2027-01-01.
+- **When neither `journey` nor `start` is given any more**, no other Journey is
+  asked for: the screen stays, and so does what was typed (`createUseJourney`).
 - **The setter is one visit's.** A secret question's `setValue` is a new
   function on each visit to its screen, and one kept past its visit, or past
   the unmount, records nothing (`useQuestion`, `typeSecret` in
   `createResponseStore`). Another question's stays the same from screen to
   screen.
-- **A limit on an unmount, before React 19.2.** Those versions run no
-  insertion-effect cleanup for a component unmounted while a `Suspense` hides
-  it, so there the hook of such a question is let go by its passive effect's
-  cleanup (`useQuestion`). From the commit that removes the hidden question
-  until React runs that commit's passive effects, a submit still sends its
-  secret.
-  That outlasts the commit: a visitor's own click or key press can land in it,
-  as well as code the commit runs. It has no fixed length, and a busy page
-  makes it longer. A question no `Suspense` hides is let go in the commit
-  itself.
 - **Two hooks mounted for one question hold one value.** What is entered
   through either is in both, and unmounting either leaves the other's. A
-  second one mounted later is empty until React runs its passive effect, which
-  a hidden `Activity` holds back, and then takes the secret the first holds
-  (`typeSecret` and `shareSecret` in `createResponseStore`).
+  second one mounted later is empty until React runs its effects, and then
+  takes the secret the first holds (`typeSecret` and `shareSecret` in
+  `createResponseStore`).
 - **What a host does with the `value` it is handed** - logging it, say - is
   the host's, as Decision 8 has it for a replacement component.
 
 These rules hold for the elements the registry draws too, so a host that
-changes nothing sees these answers change. That each stands, and that the
-limit above is accepted, was ruled by the operator, 2026-12-31; that it is
-accepted for as long as this Note says it lasts, and that a handle kept past a
-rebuild sends no secret typed before it once the rebuild is drawn, was ruled by
-the operator, 2027-01-01:
+changes nothing sees these answers change. That each stands was ruled by the
+operator, 2026-12-31; that a secret question still drawn from a handle kept past
+a rebuild is emptied by it was ruled by the operator, 2027-01-01:
 
 - A secret question that an `Activity` hides is sent in a submit and then
   cleared, where it was left out and could stay.
@@ -1273,8 +1288,8 @@ the operator, 2027-01-01:
 - A secret whose question an answer takes off the screen, or whose screen the
   Journey leaves, is gone when the question returns, where a question that
   React had not redrawn kept it.
-- A secret question drawn from a handle the host kept past a rebuild is
-  emptied, where it kept what was typed.
+- A secret question still drawn from a handle the host kept is emptied by the
+  first rebuild after that handle, where it kept what was typed.
 - A text question whose host keeps the last screen's handle until the next
   screen arrives, past a rebuild or a change of Journey, shows there what a
   submit sends, where it could show the old value and send the new. That is

@@ -21,11 +21,14 @@ place of a default cannot undo it.
   an element's `setValue`, with a secret question's key hands the value to
   that hook and keeps nothing (`createResponseStore` in
   `src/hooks/responses.ts`).
-- **It clears the value.** After a submit the transport was called for, taken
-  or refused, the value of every secret question on the screen submitted is
-  cleared (`useJourney`'s `submit`, built by `createUseJourney` in
-  `src/hooks/use-journey.ts`), and so is one whose question the next answer no
-  longer holds (`createResponseStore`).
+- **It clears the value.** After a submit the transport was called for, taken,
+  refused or failed in transit, the value of every secret question on the
+  screen submitted is cleared (`useJourney`'s `submit`, built by
+  `createUseJourney` in `src/hooks/use-journey.ts`), and so is one whose
+  question an answer no longer holds (`createResponseStore`). Until a clear
+  comes, a submit can still send the value: one your own code makes just as a
+  submit settles, for example. The Note of 2026-12-31 on the question hook,
+  in [ADR-0001](../adr/0001-what-the-package-is.md), lists the limits.
 - **It never puts the value in a draft.** With `drafts: true`, every secret
   question on the drawn screen, at any depth, is left out of a draft before
   the request is built (`withoutSecrets` in `src/core/journey.ts`).
