@@ -254,7 +254,7 @@ const noUndrawn: ReadonlySet<JourneyElement> = new Set();
  * answer is the same visit.
  */
 const places = new WeakMap<JourneySnapshot, { readonly screen: string; readonly visit: string }>();
-type Heard = (left: boolean) => void;
+type Heard = (left: boolean) => readonly (() => void)[];
 const hearers = new WeakMap<JourneyMachine, Set<Heard>>();
 
 /**
@@ -271,8 +271,10 @@ export function placeOf(snapshot: JourneySnapshot, secret: boolean): string | nu
 /**
  * Calls `callback` whenever `machine` takes another answer, in the same step
  * and before any subscriber is told; `left` is true where it left a screen by
- * it. It is not a subscriber: it keeps no waiting Journey polled, and it is
- * called whether or not anything subscribes.
+ * it. What it answers is called in turn once every subscriber has been told.
+ * It is not a subscriber: it keeps no waiting Journey polled, and it is called
+ * whether or not anything subscribes. Like a subscriber, a callback that
+ * throws, or a function it answered that does, stops nothing else.
  */
 export function whenAnswered(machine: JourneyMachine, callback: Heard): void {
   hearers.get(machine)?.add(callback);
@@ -347,8 +349,11 @@ export function createJourneyMachine(options: JourneyMachineOptions): JourneyMac
   let visits = 0;
   const heard = new Set<Heard>();
 
-  /** Records where the snapshot now is, and tells who asked when its answer is not `last`. */
-  function locate(last: JourneyAnswer | null): void {
+  /**
+   * Records where the snapshot now is, and tells who asked when its answer is
+   * not `last`; answers what they left to do once the subscribers are told.
+   */
+  function locate(last: JourneyAnswer | null): (() => void)[] {
     const { answer, journey } = snapshot;
     const now =
       answer !== null && isScreen(answer) ? JSON.stringify([journey, screenKey(answer)]) : null;
@@ -356,14 +361,21 @@ export function createJourneyMachine(options: JourneyMachineOptions): JourneyMac
     if (now !== here && now !== null) visits += 1;
     here = now;
     if (now !== null) places.set(snapshot, { screen: now, visit: `${visits} ${now}` });
-    if (answer !== last) for (const callback of heard) callback(left);
+    const after: (() => void)[] = [];
+    if (answer === last) return after;
+    for (const callback of heard) {
+      try {
+        after.push(...callback(left));
+      } catch {}
+    }
+    return after;
   }
 
   function set(next: Partial<JourneySnapshot>): void {
     const last = snapshot.answer;
     snapshot = Object.freeze({ ...snapshot, ...next });
-    locate(last);
-    for (const listener of [...listeners]) {
+    const after = locate(last);
+    for (const listener of [...listeners, ...after]) {
       // A listener is the host's; one that throws neither stops the others
       // nor leaves the state half made.
       try {

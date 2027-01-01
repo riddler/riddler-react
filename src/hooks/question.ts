@@ -26,8 +26,11 @@
 // `Activity` arrived in 19.2 with the insertion cleanup mended. So where React
 // has it, the insertion cleanup alone unregisters a hook; where it does not,
 // the passive one does too, since there it means an unmount (or development's
-// double effect, whose second run registers the hook again). There, a submit
-// made inside the commit that unmounts a hidden question still reads it.
+// double effect, whose second run registers the hook again). There, a question
+// unmounted while a `Suspense` hid it stays registered from that commit until
+// React runs the commit's passive effects, and a submit made in between still
+// reads it: code in the commit can make one, and so can a visitor's own click
+// or key press just after it. A busy page makes that time longer.
 
 import * as React from "react";
 import { useCallback, useEffect, useInsertionEffect, useRef, useState } from "react";
@@ -67,8 +70,10 @@ interface Held {
  * function on each visit to the screen. Keeping `value` out of the host's own
  * logs and state is the host's.
  *
- * Before React 19.2, a submit made by code running in the commit that removes
- * a question a `Suspense` hides still sends its secret.
+ * Before React 19.2, a question removed while a `Suspense` hides it keeps its
+ * secret until React runs the passive effects of the commit that removed it. A
+ * submit made before then still sends it, one made by a visitor's own click or
+ * key press included. That is soon after the commit, and later on a busy page.
  *
  * Mounted twice for one question, both hold one value. For an element that is
  * not a question, `value` is undefined and `setValue` does nothing.
@@ -101,7 +106,7 @@ export function useQuestion(
     held.place !== place ||
     held.key !== key ||
     held.secret !== secret ||
-    held.absences !== absences
+    (held.value !== undefined && held.absences !== absences)
   ) {
     // Set while rendering, so React renders again before it draws anything;
     // an effect would clear it only after one render had answered it.
@@ -140,6 +145,14 @@ export function useQuestion(
             ? was
             : { store, place, key, secret, absences, value: next },
         );
+      },
+      clear() {
+        const held = typed !== undefined;
+        typed = undefined;
+        // By the time React is told, this hook may be another screen's.
+        return () => {
+          if (held && field.current === mounted) mounted.write(typed);
+        };
       },
     };
     field.current = mounted;

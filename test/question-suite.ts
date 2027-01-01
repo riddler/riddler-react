@@ -18,9 +18,11 @@ import {
   type ComponentType,
   createElement,
   Fragment,
+  memo,
   type ReactNode,
   StrictMode,
   Suspense,
+  useDeferredValue,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -30,6 +32,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import type { JourneyElement } from "../src/core/elements.generated.js";
 import type { JourneyAnswer } from "../src/core/envelope.js";
+import { whenAnswered } from "../src/core/journey.js";
 import { JourneyError, type JourneyTransport, type Responses } from "../src/core/transport.js";
 import { ElementList } from "../src/hooks/elements.js";
 import type { ElementProps, JourneyHandle, UseJourneyOptions } from "../src/hooks/types.js";
@@ -42,6 +45,12 @@ const { Activity } = React as { Activity?: ComponentType<HidingProps> };
 const act: typeof React.act =
   (React as { act?: typeof React.act }).act ??
   ((await import("react-dom/test-utils")) as unknown as { act: typeof React.act }).act;
+
+/** The root React 18 still has beside `createRoot`; it draws a change in the call that makes it. */
+const { render: renderLegacy, unmountComponentAtNode } = ReactDOM as unknown as {
+  render?: (element: ReactNode, container: unknown) => void;
+  unmountComponentAtNode?: (container: unknown) => void;
+};
 
 interface HidingProps {
   mode: "visible" | "hidden";
@@ -736,6 +745,19 @@ export function questionSuite(binding: Binding): void {
       expect(shows("name", "Grace")).toBe(true);
     });
 
+    // Sabotage: a machine that drops what the store left it to do turns this
+    // red: nothing else has React draw the question again.
+    it("is emptied as the Journey moves on, where React draws it for nothing else", async () => {
+      const Alone = memo(Ask);
+      const { fake } = await onDetails(
+        {},
+        pinning((one) => createElement(Alone, { name: "pin", handle: one, element: pin })),
+      );
+      await run(() => handle().back());
+      await answer(fake, payload(card));
+      expect(shows("pin", undefined)).toBe(true);
+    });
+
     // Sabotage: a text response shown only where the machine is turns this red.
     it("shows what a text question's setter sets, on a handle the host kept", async () => {
       const { fake } = await onDetails({}, pinning(both));
@@ -816,8 +838,8 @@ export function questionSuite(binding: Binding): void {
       expect(fake.sentKeys()).toEqual([[]]);
     });
 
-    // Sabotage: leaving whether the question is secret out of what the hook
-    // holds its value by turns this red.
+    // Sabotage: a store that keeps what is typed into a secret question, as it
+    // keeps any other response, turns this red.
     it("answers nothing typed as a secret once a draft presents the key as another type", async () => {
       const { fake } = await onDetails({ drafts: true }, (one) => {
         const { answer: drawn } = one;
@@ -1153,6 +1175,76 @@ export function questionSuite(binding: Binding): void {
       }
     });
 
+    /** Each way the machine leaves a screen: what it is called, what the host asks for, what is answered. */
+    const departures: [string, string, (fake: ReturnType<typeof heldTransport>) => void][] = [
+      ["a submit", "submit", (fake) => fake.last().resolve(payload(card))],
+      ["a Back", "back", (fake) => fake.last().resolve(payload(card))],
+      ["a refusal", "submit", (fake) => fake.last().reject(new JourneyError("refused", "no"))],
+      ["a resume", "resume", () => {}],
+    ];
+    const keepers: [string, (drawn: Lay) => Lay][] = [
+      ["kept for good", pinning],
+      ["deferred", (drawn) => (one) => drawn(useDeferredValue(one))],
+    ];
+
+    // Sabotage: counting only the answers that take the question off a screen
+    // that stays, and not those that leave it, turns these red on React 18,
+    // which draws the machine's own change before the clear.
+    it.each(
+      departures.flatMap(([by, how, leave]) =>
+        keepers.map(([kept, keep]) => [kept, by, how, leave, keep] as const),
+      ),
+    )(
+      "by nothing, drawn from a handle %s, is answered to no render once %s leaves the screen, outside a test's batching",
+      async (kept, _by, how, leave, keep) => {
+        const lay = keep(draw);
+        const { fake, options } = await onDetails(components(), lay);
+        const { machine } = internalsOf(handle()) ?? {};
+        if (machine === undefined) throw new Error("the handle holds no machine");
+        const pause = () => new Promise((done) => setTimeout(done, 20));
+        const environment = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+        environment.IS_REACT_ACT_ENVIRONMENT = false;
+        try {
+          if (how === "submit") handle().submit("details_submitted");
+          if (how === "back") handle().back();
+          await pause();
+          let left = 0;
+          // From the very step on, before React or anything else is told.
+          whenAnswered(machine, () => {
+            left += 1;
+            renders = [];
+            return [];
+          });
+          if (how === "resume") {
+            root.render(
+              createElement(Host, { options: { ...options, journey: "journey-2" }, lay }),
+            );
+          }
+          leave(fake);
+          await pause();
+          expect(left).toBe(1);
+          expect(renders.some((one) => holdsPin(one.value))).toBe(false);
+          if (kept === "kept for good") expect(shows("pin", undefined)).toBe(true);
+        } finally {
+          environment.IS_REACT_ACT_ENVIRONMENT = true;
+        }
+      },
+    );
+
+    // Sabotage: a hook that starts afresh though it holds nothing turns this
+    // red: it renders once more than the text question beside it.
+    it("by nothing, drawn from a handle the host kept with nothing typed, renders no more than a text question does", async () => {
+      const fake = heldTransport();
+      await render({ transport: fake.transport, journey: "journey-1" }, pinning(both));
+      await answer(fake, details);
+      renders = [];
+      await submit();
+      await answer(fake, payload(card));
+      const count = (name: string) => renders.filter((one) => one.name === name).length;
+      expect(count("name")).toBeGreaterThan(0);
+      expect(count("pin")).toBe(count("name"));
+    });
+
     // Sabotage: telling two visits to one screen apart by nothing turns this
     // red: the setter of the first visit types into the second.
     it("by nothing, through another screen and back in one step, is answered and sends nothing", async () => {
@@ -1184,6 +1276,87 @@ export function questionSuite(binding: Binding): void {
       expect(fake.sentKeys()).toEqual([[]]);
     });
   });
+
+  // React 18's legacy root draws each change in the call that makes it, so what
+  // a component throws as it is drawn comes back to whoever made the change.
+  describe.skipIf(!renderLegacy)(
+    "on a legacy root, a component that throws as it is emptied",
+    () => {
+      /** Draws the PIN, and throws once what it held is gone. */
+      function Brittle(props: { value: unknown; setValue(value: unknown): void }): ReactNode {
+        const held = useRef(false);
+        shown.set("pin", props);
+        if (held.current && props.value === undefined) throw new Error("the host's component");
+        held.current = props.value !== undefined;
+        return null;
+      }
+      const components = { secret_question: Brittle } as NonNullable<
+        UseJourneyOptions["components"]
+      >;
+      /** A question React draws again for its own state alone. */
+      const Alone = memo((props: { handle: JourneyHandle }) =>
+        createElement(Brittle, useQuestion(props.handle, asElement(pin))),
+      );
+
+      async function goesBack(lay: Lay) {
+        const fake = heldTransport();
+        const environment = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+        environment.IS_REACT_ACT_ENVIRONMENT = false;
+        const box = doc.createElement("div") as { textContent: string };
+        const pause = () => new Promise((done) => setTimeout(done, 20));
+        const options = { transport: fake.transport, journey: "journey-1", components };
+        try {
+          renderLegacy?.(createElement(Host, { options, lay }), box);
+          await pause();
+          fake.last().resolve(details);
+          await pause();
+          shown.get("pin")?.setValue(typedPin);
+          expect(shows("pin", typedPin)).toBe(true);
+          const { machine } = internalsOf(handle()) ?? {};
+          handle().back();
+          await pause();
+          fake.last().resolve(payload(card));
+          await pause();
+          return { text: box.textContent, snapshot: machine?.getSnapshot() };
+        } finally {
+          unmountComponentAtNode?.(box);
+          environment.IS_REACT_ACT_ENVIRONMENT = true;
+          // React logs that the root is a legacy one, and what a render threw.
+          const logged = consoles.flatMap((spy) => spy.mock.calls.flat().map(String));
+          expect(logged.some((text) => pins.some((typed) => text.includes(typed)))).toBe(false);
+          for (const spy of consoles) spy.mockClear();
+        }
+      }
+
+      // Sabotage: having React draw the question empty before the subscribers are
+      // told turns this red: the component throws on a screen already left.
+      it("is never drawn empty, and the next screen is drawn", async () => {
+        const { text, snapshot } = await goesBack((one) => {
+          const { answer: drawn } = one;
+          if (drawn?.__typename !== "JourneyScreen") return null;
+          return [
+            createElement("p", { key: "title" }, drawn.screen.key),
+            createElement(ElementList, {
+              key: "elements",
+              handle: one,
+              elements: drawn.elements.filter((element) => element.type === "secret_question"),
+            }),
+          ];
+        });
+        expect(text).toBe("card_choice");
+        expect(snapshot).toMatchObject({ status: "screen", answer: card, error: null });
+      });
+
+      // Sabotage: calling what a hearer left to do with no guard turns this red:
+      // what the component throws fails the Journey.
+      it("leaves the Journey on the next screen where the host drew it from a kept handle", async () => {
+        const { snapshot } = await goesBack(
+          pinning((one) => createElement(Alone, { handle: one })),
+        );
+        expect(snapshot).toMatchObject({ status: "screen", answer: card, error: null });
+      });
+    },
+  );
 
   describe("two mounts of one question", () => {
     const pair =

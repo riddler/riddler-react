@@ -67,6 +67,11 @@ export interface Field {
   readonly place: string | null;
   read(): unknown;
   write(value: unknown): void;
+  /**
+   * Empties it: `read` answers undefined from here on. Answers the function
+   * that has React draw it empty, which a host's component may throw out of.
+   */
+  clear(): () => void;
 }
 
 /** Every question on `elements`, at any depth, by key. */
@@ -89,9 +94,10 @@ export interface ResponseStore {
   /** The value a question hook starts with: the response held for it, or the value presented. */
   initial(element: JourneyElement): unknown;
   /**
-   * How many answers of the screens drawn held no secret question `key`. What
-   * was typed before the last of them is gone, whether or not React has come
-   * to the clear yet.
+   * How many answers ended what was typed into the secret question `key`: each
+   * that held no such question, and each that left the screen drawn. What was
+   * typed before the last of them is gone, whether or not React has come to
+   * the clear yet.
    */
   absences(key: string): number;
   /** Registers a mounted question hook under `key`; registering it twice changes nothing. */
@@ -125,7 +131,9 @@ export interface ResponseStore {
 export function createResponseStore(machine: JourneyMachine, drafts: boolean): ResponseStore {
   const values = new Map<string, unknown>();
   const fields = new Map<string, Set<Field>>();
-  // How many answers held no secret question of a key, by key.
+  // How many answers left the screen drawn, and how many of the others held no
+  // secret question of a key, by key.
+  let departures = 0;
   const absences = new Map<string, number>();
   // The screen the responses were typed on. A response is the screen's: when
   // another screen is drawn, the responses held for the last one are
@@ -174,29 +182,39 @@ export function createResponseStore(machine: JourneyMachine, drafts: boolean): R
   }
 
   function clearSecrets(place?: string | null): void {
-    for (const held of fields.values()) {
-      for (const field of held) {
-        if (field.secret && (place === undefined || field.place === place)) field.write(undefined);
-      }
-    }
+    const hooks = [...fields.values()].flatMap((held) => [...held]);
+    const typed = hooks.filter(
+      (field) => field.secret && (place === undefined || field.place === place),
+    );
+    for (const draw of typed.map((field) => field.clear())) draw();
   }
 
-  /** Clears the secret questions the drawn screen does not hold as secret questions. */
-  function clearAbsent(): void {
+  /**
+   * Empties the secret questions an answer ends: every one where the machine
+   * left the screen by it, or else each the drawn screen does not hold as a
+   * secret question. Answers what has React draw them empty, for the machine
+   * to call once its subscribers are told: by then a question of the last
+   * screen is not drawn again only to be emptied, and a component that throws
+   * as it is drawn empty stops no answer.
+   */
+  function clearEnded(left: boolean): (() => void)[] {
     const { answer } = machine.getSnapshot();
     const elements = answer?.__typename === "JourneyScreen" ? answer.elements : [];
-    const questions = questionsOn(elements);
+    const questions = questionsOn(left ? [] : elements);
+    if (left) departures += 1;
+    const draws: (() => void)[] = [];
     for (const [key, held] of fields) {
       const element = questions.get(key);
       if (element !== undefined && isSecret(element)) continue;
-      absences.set(key, (absences.get(key) ?? 0) + 1);
+      if (!left) absences.set(key, (absences.get(key) ?? 0) + 1);
       for (const field of held) {
-        if (field.secret) field.write(undefined);
+        if (field.secret) draws.push(field.clear());
       }
     }
+    return draws;
   }
 
-  whenAnswered(machine, (left) => (left ? clearSecrets() : clearAbsent()));
+  whenAnswered(machine, clearEnded);
 
   return {
     initial(element) {
@@ -207,7 +225,7 @@ export function createResponseStore(machine: JourneyMachine, drafts: boolean): R
       return (element as { value?: unknown }).value;
     },
 
-    absences: (key) => absences.get(key) ?? 0,
+    absences: (key) => departures + (absences.get(key) ?? 0),
 
     attach(key, field) {
       const held = fields.get(key) ?? new Set<Field>();
