@@ -269,11 +269,12 @@ export function placeOf(snapshot: JourneySnapshot, secret: boolean): string | nu
 }
 
 /**
- * Calls `callback` whenever `machine` takes another answer, in the same step
- * and before any subscriber is told; `left` is true where it left a screen by
- * it. What it answers is called in turn once every subscriber has been told.
- * It is not a subscriber: it keeps no waiting Journey polled, and it is called
- * whether or not anything subscribes. Like a subscriber, a callback that
+ * Calls `callback` whenever `machine` takes another answer or leaves a screen,
+ * in the same step and before any subscriber is told; `left` is true where it
+ * left one. Findings that name another Journey leave the screen with the answer
+ * unchanged. What it answers is called in turn once every subscriber has been
+ * told. It is not a subscriber: it keeps no waiting Journey polled, and it is
+ * called whether or not anything subscribes. Like a subscriber, a callback that
  * throws, or a function it answered that does, stops nothing else.
  */
 export function whenAnswered(machine: JourneyMachine, callback: Heard): void {
@@ -351,7 +352,8 @@ export function createJourneyMachine(options: JourneyMachineOptions): JourneyMac
 
   /**
    * Records where the snapshot now is, and tells who asked when its answer is
-   * not `last`; answers what they left to do once the subscribers are told.
+   * not `last` or a screen was left; answers what they left to do once the
+   * subscribers are told.
    */
   function locate(last: JourneyAnswer | null): (() => void)[] {
     const { answer, journey } = snapshot;
@@ -362,7 +364,7 @@ export function createJourneyMachine(options: JourneyMachineOptions): JourneyMac
     here = now;
     if (now !== null) places.set(snapshot, { screen: now, visit: `${visits} ${now}` });
     const after: (() => void)[] = [];
-    if (answer === last) return after;
+    if (answer === last && !left) return after;
     for (const callback of heard) {
       try {
         after.push(...callback(left));

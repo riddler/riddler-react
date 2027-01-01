@@ -628,6 +628,22 @@ describe("what the host is never handed", () => {
     expect(order).toEqual(["told at library_pin, left true", "subscriber at library_pin", "after"]);
   });
 
+  // Sabotage: telling a hearer only of another answer turns this red.
+  it("tells who asked where findings leave the answer and name another Journey", async () => {
+    const { fake, machine } = await onNameScreen();
+    const told: boolean[] = [];
+    whenAnswered(machine, (left) => {
+      told.push(left);
+      return [];
+    });
+    void machine.back();
+    await fake.answer(payload(null, [finding("given_name")]));
+    expect(told).toEqual([]);
+    void machine.back();
+    await fake.answer({ ...payload(null, [finding("given_name")]), journey: "journey-2" });
+    expect(told).toEqual([true]);
+  });
+
   // Sabotage: calling a hearer, or what it left to do, with no guard turns
   // this red: the Journey fails, and the second is never called.
   it("is not stopped by a hearer that throws, or by what one left to do", async () => {

@@ -9,8 +9,9 @@
 // can stay mounted while any of these changes under it, and React may draw
 // nothing in between for a question it hides, or draw the change before it
 // comes to a clear. So the store clears the value as the machine moves
-// (`responses.ts`), and what is held names what it was typed at: a render at
-// anything else starts afresh before it answers. Nothing here logs.
+// (`responses.ts`) and as `useJourney` builds another (`use-journey.ts`), and
+// what is held names what it was typed at: a render at anything else starts
+// afresh before it answers. Nothing here logs.
 //
 // What this leans on in React, whose versions differ (the peer range opens at
 // 18.2):
@@ -64,19 +65,26 @@ interface Held {
  * What is typed into a `secret_question` is held by this hook alone, and is
  * sent in a submit made while the hook is mounted for it, hidden by a
  * `Suspense` or an `Activity` or not. It is cleared after a submit the
- * transport was called for, when the hook unmounts, as soon as the Journey
- * leaves the screen or takes an answer that no longer holds the question, and
- * when an option that restarts the Journey changes. Its `setValue` is a new
- * function on each visit to the screen. Keeping `value` out of the host's own
- * logs and state is the host's.
+ * transport was called for, when the hook unmounts, and as soon as the Journey
+ * leaves the screen or takes an answer that no longer holds the question. A
+ * change of `polling`, `sets`, `drafts` or the types drawn restarts the
+ * Journey, and clears it in the commit of that change, for a handle the host
+ * kept from before too. Its `setValue` is a new function on each visit to the
+ * screen. Keeping `value` out of the host's own logs and state is the host's.
+ *
+ * A change of `journey` or `start` leaves the screen once React runs the
+ * effect that asks for the other Journey, which comes after the commit, and
+ * inside a hidden `Activity` only once it is shown. A submit made before then
+ * is the last Journey's, and sends the secret with it.
  *
  * Before React 19.2, a question removed while a `Suspense` hides it keeps its
  * secret until React runs the passive effects of the commit that removed it. A
  * submit made before then still sends it, one made by a visitor's own click or
  * key press included. That is soon after the commit, and later on a busy page.
  *
- * Mounted twice for one question, both hold one value. For an element that is
- * not a question, `value` is undefined and `setValue` does nothing.
+ * Mounted twice for one question, both hold one value; one mounted later takes
+ * a secret the first holds as its effects run. For an element that is not a
+ * question, `value` is undefined and `setValue` does nothing.
  */
 export function useQuestion(
   handle: JourneyHandle,

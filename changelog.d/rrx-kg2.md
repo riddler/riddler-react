@@ -7,9 +7,10 @@
 - A `secret_question` that a React `Activity` hides is sent in a submit made while it is hidden; it was left out before.
 - A `setValue` kept after its screen or its component is gone no longer writes to a `secret_question`.
 - A `secret_question`'s `setValue` is a new function on each visit to its screen, so list it in an effect's dependencies.
-- A custom component that sets a `secret_question`'s value as it mounts now has it sent; it was dropped before.
+- A custom component that sets a `secret_question`'s value as it mounts now has it sent; it was dropped before. In development under `StrictMode` before React 19.2, a component whose own cleanup empties the value can still have it dropped.
 - What is typed into a `secret_question` is cleared as soon as an answer, a draft's included, no longer holds that question, so the visitor types it again if the question returns; it could be kept before.
-- A text question drawn from a handle the host kept past a rebuild or a change of Journey shows the new value; before, it showed the old one while a submit sent the new.
+- A text question whose host keeps the last screen's handle until the next screen arrives, past a change of `journey` or of an option that restarts the Journey, now shows there what a submit sends: the value the server presents, or what the visitor had typed where another Journey's screen has the same key. Before, it could show the old value while a submit sent the new.
+- What is typed into a `secret_question` is cleared when `polling`, `sets`, `drafts` or the types drawn change, for a handle the host kept from before too; such a handle could still show it and send it before.
 - A response to a question that is not secret, set while an `Activity` hides it or as it mounts, now shows.
 - A question key drawn twice updates in both places.
 - A question that changes between a secret and another type no longer carries its value over.
