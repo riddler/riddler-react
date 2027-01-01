@@ -15,7 +15,7 @@
 // request names `riddler.screens/2` and then the host's `sets`, in the
 // transport's `supports`.
 
-import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { useEffect, useInsertionEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import {
   createJourneyMachine,
   type JourneyMachine,
@@ -142,6 +142,16 @@ function following(latest: { readonly current: JourneyTransport }): JourneyTrans
   return forwarding as JourneyTransport;
 }
 
+/** Has React draw each question a rebuild emptied. */
+function drawEmptied(draws: readonly (() => void)[]): void {
+  for (const draw of draws) {
+    // On a React 18 legacy root, a host's component may throw out of this.
+    try {
+      draw();
+    } catch {}
+  }
+}
+
 /** Builds a binding's `useJourney` over its default components. */
 export function createUseJourney(
   defaults: Registry,
@@ -180,13 +190,21 @@ export function createUseJourney(
       machine.getSnapshot,
     );
 
-    // A store the hook no longer answers with keeps no secret: a question
-    // still drawn from a handle kept past a rebuild is emptied, so what was
-    // typed before it can be neither shown nor sent through that handle.
+    // A store the hook no longer answers with keeps nothing typed into a secret
+    // question before the rebuild: a question still drawn from a handle kept
+    // past it is emptied in the commit of the rebuild, so from there on that
+    // handle's submit sends none of it and no render is answered it. An
+    // insertion effect runs in the commit itself, inside a hidden `Activity`
+    // too, where a passive one waits until it is shown again. It may set no
+    // state, so a microtask has React draw the questions empty. What is typed
+    // into such a question after the commit is that handle's own.
     const lastStore = useRef(store);
-    useEffect(() => {
-      if (lastStore.current !== store) lastStore.current.clearSecrets();
+    useInsertionEffect(() => {
+      const last = lastStore.current;
+      if (last === store) return;
       lastStore.current = store;
+      const draws = last.end();
+      void Promise.resolve().then(() => drawEmptied(draws));
     }, [store]);
 
     // One start or resume per machine and per Journey asked for, so a

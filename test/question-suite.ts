@@ -26,6 +26,7 @@ import {
   useEffect,
   useLayoutEffect,
   useRef,
+  useState,
 } from "react";
 import * as ReactDOM from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
@@ -778,7 +779,30 @@ export function questionSuite(binding: Binding): void {
     });
 
     // Sabotage: leaving the store out of what the hook holds its value by
-    // turns this red, and so does leaving the last store its secrets.
+    // turns this red: the question keeps showing what the new store does not hold.
+    it("shows a text question what the server presents after a rebuild, where the host kept the last screen's handle", async () => {
+      const presenting = (value: string) =>
+        screenOf("patron_details", [{ ...firstName, value }, pin]);
+      let kept: JourneyHandle | null = null;
+      const lay: Lay = (one) => {
+        if (kept === null || one.status === "screen") kept = one;
+        const { answer: drawn } = kept;
+        const element = drawn?.__typename === "JourneyScreen" ? drawn.elements[0] : firstName;
+        return ask(kept, "name", element as object);
+      };
+      const fake = heldTransport();
+      const options = { transport: fake.transport, journey: "journey-1" };
+      await render(options, lay);
+      await answer(fake, presenting("Ada"));
+      await type("name", "Rosa");
+      await render({ ...options, polling: { floorMs: 2000 } }, lay);
+      await answer(fake, presenting("Grace"));
+      expect(shows("name", "Grace")).toBe(true);
+      await submit();
+      expect(fake.responses()).toEqual([{ first_name: "Grace" }]);
+    });
+
+    // Sabotage: leaving the last store its secrets turns this red.
     it("empties a question drawn from a handle kept past a rebuild, and starts afresh after it", async () => {
       const lay = keeping();
       const { fake, options } = await onDetails({}, lay);
@@ -818,6 +842,98 @@ export function questionSuite(binding: Binding): void {
       await submit();
       await run(() => before.submit("details_submitted"));
       expect(fake.responses().map((one) => holdsPin(one))).toEqual([false, false]);
+    });
+
+    const rebuilt = { polling: { floorMs: 2000 } };
+
+    // Sabotage: emptying the last store in a passive effect turns this red: the
+    // layout effect comes first. So does emptying it without counting that as a
+    // departure, as the render that effect asks for is answered the old value.
+    it("drawn from a handle kept past a rebuild is neither sent nor answered from the commit on", async () => {
+      const lay: Lay = (one) => {
+        const [again, setAgain] = useState(false);
+        const kept = useRef(one);
+        if (kept.current.answer === null) kept.current = one;
+        const { machine } = internalsOf(one) ?? {};
+        const first = useRef(machine);
+        useLayoutEffect(() => {
+          if (machine === first.current) return;
+          first.current = machine;
+          kept.current.submit("details_submitted");
+          renders = [];
+          setAgain(true);
+        }, [machine]);
+        return [ask(kept.current), again ? createElement("p", { key: "again" }) : null];
+      };
+      const { fake, options } = await onDetails({}, lay);
+      await render({ ...options, ...rebuilt }, lay);
+      expect(fake.sentKeys()).toEqual([[]]);
+      expect(renders.length).toBeGreaterThan(0);
+      expect(renders.some((one) => holdsPin(one.value))).toBe(false);
+      expect(shows("pin", undefined)).toBe(true);
+    });
+
+    it("drawn from a handle kept past a rebuild holds what is typed after it, for that handle alone", async () => {
+      const lay = pinning(ask);
+      const { fake, options } = await onDetails({}, lay);
+      const before = handle();
+      await render({ ...options, ...rebuilt }, lay);
+      await answer(fake, details);
+      await type("pin", secondPin);
+      expect(shows("pin", secondPin)).toBe(true);
+      await submit();
+      await run(() => before.submit("details_submitted"));
+      expect(fake.responses().map((one) => holdsPin(one))).toEqual([false, true]);
+    });
+
+    // Sabotage: emptying the last store in a passive effect turns this red, as
+    // a hidden Activity runs none; and so does leaving React to draw it empty
+    // to a passive effect alone.
+    it.skipIf(!Activity)(
+      "drawn from a handle kept past a rebuild is emptied where an Activity hides the component that holds the Journey",
+      async () => {
+        const fake = heldTransport();
+        const options = { transport: fake.transport, journey: "journey-1" };
+        let kept: JourneyHandle | null = null;
+        const keep: Lay = (one) => {
+          if (one.answer !== null) kept ??= one;
+          return null;
+        };
+        const draw = (hidden: boolean, more: Partial<UseJourneyOptions> = {}) =>
+          act(async () => {
+            root.render([
+              createElement(
+                Activity as NonNullable<typeof Activity>,
+                { key: "journey", mode: hidden ? "hidden" : "visible" },
+                createElement(Host, { options: { ...options, ...more }, lay: keep }),
+              ),
+              kept === null ? null : ask(kept),
+            ]);
+            await settled();
+          });
+        await draw(false);
+        await answer(fake, details);
+        await draw(false);
+        await type("pin", typedPin);
+        expect(shows("pin", typedPin)).toBe(true);
+        await draw(true);
+        await draw(true, rebuilt);
+        expect(shows("pin", undefined)).toBe(true);
+        await run(() => kept?.submit("details_submitted"));
+        expect(fake.sentKeys()).toEqual([[]]);
+      },
+    );
+
+    // Sabotage: telling the store only of another answer turns this red: the
+    // findings leave the answer as it was.
+    it("drawn from a handle the host kept is emptied by findings that name another Journey", async () => {
+      const { fake } = await onDetails({}, pinning(ask));
+      await run(() => handle().back());
+      await answer(fake, payload(null, [finding], "journey-2"));
+      expect(at(handle())).toBe("journey-2/patron_details");
+      expect(shows("pin", undefined)).toBe(true);
+      await submit();
+      expect(fake.sentKeys()).toEqual([[]]);
     });
 
     it("starts afresh when the host hands it another question", async () => {
@@ -1298,24 +1414,31 @@ export function questionSuite(binding: Binding): void {
         createElement(Brittle, useQuestion(props.handle, asElement(pin))),
       );
 
-      async function goesBack(lay: Lay) {
+      const pause = () => new Promise((done) => setTimeout(done, 20));
+
+      async function emptiedBy(
+        lay: Lay,
+        step: (
+          fake: ReturnType<typeof heldTransport>,
+          draw: (more: Partial<UseJourneyOptions>) => void,
+        ) => Promise<void>,
+      ) {
         const fake = heldTransport();
         const environment = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
         environment.IS_REACT_ACT_ENVIRONMENT = false;
         const box = doc.createElement("div") as { textContent: string };
-        const pause = () => new Promise((done) => setTimeout(done, 20));
         const options = { transport: fake.transport, journey: "journey-1", components };
+        const draw = (more: Partial<UseJourneyOptions>) =>
+          renderLegacy?.(createElement(Host, { options: { ...options, ...more }, lay }), box);
         try {
-          renderLegacy?.(createElement(Host, { options, lay }), box);
+          draw({});
           await pause();
           fake.last().resolve(details);
           await pause();
           shown.get("pin")?.setValue(typedPin);
           expect(shows("pin", typedPin)).toBe(true);
           const { machine } = internalsOf(handle()) ?? {};
-          handle().back();
-          await pause();
-          fake.last().resolve(payload(card));
+          await step(fake, draw);
           await pause();
           return { text: box.textContent, snapshot: machine?.getSnapshot() };
         } finally {
@@ -1327,6 +1450,14 @@ export function questionSuite(binding: Binding): void {
           for (const spy of consoles) spy.mockClear();
         }
       }
+
+      const goesBack = (lay: Lay) =>
+        emptiedBy(lay, async (fake) => {
+          handle().back();
+          await pause();
+          fake.last().resolve(payload(card));
+          await pause();
+        });
 
       // Sabotage: having React draw the question empty before the subscribers are
       // told turns this red: the component throws on a screen already left.
@@ -1354,6 +1485,31 @@ export function questionSuite(binding: Binding): void {
           pinning((one) => createElement(Alone, { handle: one })),
         );
         expect(snapshot).toMatchObject({ status: "screen", answer: card, error: null });
+      });
+
+      // Sabotage: having React draw what a rebuild emptied with no guard turns
+      // this red.
+      it("rejects nothing where a rebuild empties it", async () => {
+        const rejected: unknown[] = [];
+        const { process } = globalThis as unknown as {
+          process: Record<
+            "on" | "off",
+            (event: string, listener: (reason: unknown) => void) => void
+          >;
+        };
+        const onRejected = (reason: unknown) => rejected.push(reason);
+        process.on("unhandledRejection", onRejected);
+        try {
+          const lay = pinning((one) => createElement(Alone, { handle: one }));
+          await emptiedBy(lay, async (_fake, draw) => {
+            draw({ polling: { floorMs: 2000 } });
+            await pause();
+          });
+          expect(shows("pin", undefined)).toBe(true);
+          expect(rejected).toEqual([]);
+        } finally {
+          process.off("unhandledRejection", onRejected);
+        }
       });
     },
   );

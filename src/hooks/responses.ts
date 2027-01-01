@@ -13,8 +13,9 @@
 // else. `setResponse` with a secret question's key hands the value to the
 // hook and keeps nothing; the store reads it back only to build a submit's
 // responses, and a draft is built from the store's own responses, which never
-// hold one. After a submit is sent, every secret question's hook is cleared,
-// whether the server took the submit or refused it. Nothing here logs.
+// hold one. After a submit is sent, the hooks of the secret questions at the
+// visit it was made from are cleared, whether the server took the submit or
+// refused it. Nothing here logs.
 //
 // A secret question's hook is registered with the visit to the screen it was
 // drawn at (`placeOf` in `src/core/journey.ts`), and is read and written only
@@ -22,7 +23,8 @@
 // machine leaves the screen, or takes an answer that no longer holds the
 // question as a secret one. None of this waits for React to draw anything: a
 // question that a `Suspense` or an `Activity` hides may not render until the
-// question is back on the screen.
+// question is back on the screen. And it is cleared in the commit in which
+// `useJourney` answers with another store (`end`).
 //
 // It is internal to the bindings: no entry point exports it.
 
@@ -94,10 +96,10 @@ export interface ResponseStore {
   /** The value a question hook starts with: the response held for it, or the value presented. */
   initial(element: JourneyElement): unknown;
   /**
-   * How many answers ended what was typed into the secret question `key`: each
-   * that held no such question, and each that left the screen drawn. What was
-   * typed before the last of them is gone, whether or not React has come to
-   * the clear yet.
+   * How many times what was typed into the secret question `key` was ended: by
+   * an answer that held no such question, by leaving the screen drawn, and by
+   * the store's own end. What was typed before the last of them is gone,
+   * whether or not React has come to the clear yet.
    */
   absences(key: string): number;
   /** Registers a mounted question hook under `key`; registering it twice changes nothing. */
@@ -120,19 +122,22 @@ export interface ResponseStore {
   setResponse(key: string, value: unknown): void;
   /** The responses of every question on the drawn screen, at any depth, secret questions included. */
   collect(): Responses;
+  /** Clears what the hooks of the secret questions drawn at `place` hold. */
+  clearSecrets(place: string | null): void;
   /**
-   * Clears what the secret questions' hooks hold: those drawn at `place`, or
-   * every one where none is named.
+   * Empties every secret question's hook, as the machine leaving the screen
+   * does, for a store `useJourney` no longer answers with. Answers what has
+   * React draw them empty, which an insertion effect may not do itself.
    */
-  clearSecrets(place?: string | null): void;
+  end(): (() => void)[];
 }
 
 /** Builds the store for one Journey's machine. */
 export function createResponseStore(machine: JourneyMachine, drafts: boolean): ResponseStore {
   const values = new Map<string, unknown>();
   const fields = new Map<string, Set<Field>>();
-  // How many answers left the screen drawn, and how many of the others held no
-  // secret question of a key, by key.
+  // How many times the screen drawn was left, the store's end included, and how
+  // many answers that stayed on it held no secret question of a key, by key.
   let departures = 0;
   const absences = new Map<string, number>();
   // The screen the responses were typed on. A response is the screen's: when
@@ -181,21 +186,19 @@ export function createResponseStore(machine: JourneyMachine, drafts: boolean): R
     return body;
   }
 
-  function clearSecrets(place?: string | null): void {
+  function clearSecrets(place: string | null): void {
     const hooks = [...fields.values()].flatMap((held) => [...held]);
-    const typed = hooks.filter(
-      (field) => field.secret && (place === undefined || field.place === place),
-    );
+    const typed = hooks.filter((field) => field.secret && field.place === place);
     for (const draw of typed.map((field) => field.clear())) draw();
   }
 
   /**
    * Empties the secret questions an answer ends: every one where the machine
-   * left the screen by it, or else each the drawn screen does not hold as a
-   * secret question. Answers what has React draw them empty, for the machine
-   * to call once its subscribers are told: by then a question of the last
-   * screen is not drawn again only to be emptied, and a component that throws
-   * as it is drawn empty stops no answer.
+   * left the screen, or else each the drawn screen does not hold as a secret
+   * question. Answers what has React draw them empty, for the machine to call
+   * once its subscribers are told: by then a question of the last screen is
+   * not drawn again only to be emptied, and a component that throws as it is
+   * drawn empty stops no answer.
    */
   function clearEnded(left: boolean): (() => void)[] {
     const { answer } = machine.getSnapshot();
@@ -285,5 +288,7 @@ export function createResponseStore(machine: JourneyMachine, drafts: boolean): R
     },
 
     clearSecrets,
+
+    end: () => clearEnded(true),
   };
 }
