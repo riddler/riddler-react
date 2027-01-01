@@ -612,6 +612,20 @@ export function questionSuite(binding: Binding): void {
       expect(shows("pin", typedPin)).toBe(true);
     });
 
+    // Sabotage: dropping the check that nothing was pending turns this red: the
+    // submit the core ignores clears what the visitor typed.
+    it("the secret is kept by a submit made while a move is pending", async () => {
+      const { fake } = await onDetails();
+      await run(() => handle().back());
+      await submit();
+      expect(fake.of("submit")).toHaveLength(0);
+      expect(shows("pin", typedPin)).toBe(true);
+      await run(() => fake.last().reject(new JourneyError("transport", "no answer")));
+      expect(handle().status).toBe("screen");
+      await submit();
+      expect(fake.responses()[0]?.library_pin === typedPin).toBe(true);
+    });
+
     // Sabotage: unregistering the hook as an Activity hides it turns these
     // red: the submit leaves the secret out, or the clear does not reach it.
     it.skipIf(!Activity)("the secret is cleared while an Activity hides its question", async () => {
@@ -884,6 +898,56 @@ export function questionSuite(binding: Binding): void {
       await submit();
       await run(() => before.submit("details_submitted"));
       expect(fake.responses().map((one) => holdsPin(one))).toEqual([false, true]);
+    });
+
+    // Sabotage: never moving on the store the next rebuild ends turns this red:
+    // the second rebuild empties the first handle's question again, and leaves
+    // the second handle's its secret.
+    it("drawn from a handle kept past two rebuilds is emptied by the first alone", async () => {
+      const kept: JourneyHandle[] = [];
+      const lay: Lay = (one) => {
+        const known = kept.some((each) => internalsOf(each)?.machine === internalsOf(one)?.machine);
+        if (!known && one.answer !== null) kept.push(one);
+        return kept.map((each, index) => ask(each, index === 0 ? "pin" : "later"));
+      };
+      const { fake, options } = await onDetails({}, lay);
+      await render({ ...options, ...rebuilt }, lay);
+      expect(shows("pin", undefined)).toBe(true);
+      await answer(fake, details);
+      await type("pin", secondPin);
+      await type("later", typedPin);
+      expect([shows("pin", secondPin), shows("later", typedPin)]).toEqual([true, true]);
+      await render({ ...options, polling: { floorMs: 3000 } }, lay);
+      expect([shows("pin", secondPin), shows("later", undefined)]).toEqual([true, true]);
+      await run(() => kept[0]?.submit("details_submitted"));
+      await run(() => kept[1]?.submit("details_submitted"));
+      expect(fake.responses().map((one) => one.library_pin === secondPin)).toEqual([true, false]);
+      expect(fake.sentKeys()).toEqual([["library_pin"], []]);
+    });
+
+    // Sabotage: having React draw the question empty, and not with what it holds
+    // by then, turns this red.
+    it("drawn from a handle kept past a rebuild keeps what is typed before React draws it empty", async () => {
+      const pinned = pinning(ask);
+      const lay: Lay = (one) => {
+        const { machine } = internalsOf(one) ?? {};
+        const last = useRef(machine);
+        useLayoutEffect(() => {
+          if (machine === last.current) return;
+          last.current = machine;
+          renders = [];
+          shown.get("pin")?.setValue(secondPin);
+        }, [machine]);
+        return pinned(one);
+      };
+      const { fake, options } = await onDetails({}, lay);
+      const before = handle();
+      await render({ ...options, ...rebuilt }, lay);
+      expect(shows("pin", secondPin)).toBe(true);
+      expect(renders.length).toBeGreaterThan(0);
+      expect(renders.some((one) => one.value === typedPin)).toBe(false);
+      await run(() => before.submit("details_submitted"));
+      expect(fake.responses().map((one) => one.library_pin === secondPin)).toEqual([true]);
     });
 
     // Sabotage: emptying the last store in a passive effect turns this red, as

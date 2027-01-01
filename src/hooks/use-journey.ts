@@ -190,14 +190,15 @@ export function createUseJourney(
       machine.getSnapshot,
     );
 
-    // A store the hook no longer answers with keeps nothing typed into a secret
-    // question before the rebuild: a question still drawn from a handle kept
-    // past it is emptied in the commit of the rebuild, so from there on that
-    // handle's submit sends none of it and no render is answered it. An
-    // insertion effect runs in the commit itself, inside a hidden `Activity`
-    // too, where a passive one waits until it is shown again. It may set no
-    // state, so a microtask has React draw the questions empty. What is typed
-    // into such a question after the commit is that handle's own.
+    // A store the hook no longer answers with is emptied of every secret once,
+    // in the commit of the rebuild that replaces it: from then on, a question
+    // still drawn from a handle kept past that rebuild neither sends nor is
+    // answered what was typed before. An insertion effect runs in the commit itself,
+    // inside a hidden `Activity` too, where a passive one waits until it is
+    // shown again; code that runs earlier in the same commit still finds the
+    // value. It may set no state, so a microtask has React draw the questions
+    // empty. What is typed into such a question after the clear is that
+    // handle's own, and no later rebuild reaches it.
     const lastStore = useRef(store);
     useInsertionEffect(() => {
       const last = lastStore.current;

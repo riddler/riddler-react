@@ -23,8 +23,9 @@
 // machine leaves the screen, or takes an answer that no longer holds the
 // question as a secret one. None of this waits for React to draw anything: a
 // question that a `Suspense` or an `Activity` hides may not render until the
-// question is back on the screen. And it is cleared in the commit in which
-// `useJourney` answers with another store (`end`).
+// question is back on the screen. And it is cleared once more, in the commit
+// in which `useJourney` answers with another store (`end`); what is typed into
+// it after that, from a handle the host kept, no later rebuild clears.
 //
 // It is internal to the bindings: no entry point exports it.
 
