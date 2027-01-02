@@ -50,7 +50,8 @@ It takes no `className`. Nothing is styled on React Native but:
 
 - a `row`, which lays its elements out side by side with its `align` and
   `justify`;
-- a row's element, which takes its `weight` as `flex`;
+- a row's element, which takes its `weight` as `flex` where a default
+  component draws it; your own component reads `element.weight` itself;
 - an `image` and a `divider`, which draw at the sizes
   [below](#what-the-image-and-divider-defaults-draw).
 
@@ -95,8 +96,9 @@ one to a `group` that holds either: it then takes its share of the row.
 An `icon` and an `avatar` need none. Any other image, and a divider, without
 one:
 
-- directly in the row and with no finding, takes the row's whole width, and
-  with other elements beside it the row runs past its edge;
+- directly in the row and with no finding, takes the row's whole width: an
+  element beside it that has a `weight` is left no width, and one that has a
+  width and no `weight` makes the row run past its edge;
 - with a finding beside it, or inside a `group` with no `weight`, is only as
   wide as the finding, or as the group's title, its findings or its other
   elements, and has no width where none of these has one. A `banner` takes

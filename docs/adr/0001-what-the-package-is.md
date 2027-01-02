@@ -1325,6 +1325,12 @@ operator, 2026-12-31. The rest is this record's own reading, taken
 Note was read at `6bf8ab5`, unless it names another commit. The record stays
 `proposed`.
 
+The sections "Which part of the package does it", "A default component does it,
+so a host's own does not", "Each state machine is on its own" and "What an
+element of a host's own type holds" are rules for reading every sentence above.
+The sentences under each are the ones it matters most to, not all of them. The
+other sections correct one sentence, or a few, at a time.
+
 **When it was written**
 
 - The opening's "because none exists yet", and Context's "A React or React
@@ -1335,14 +1341,16 @@ Note was read at `6bf8ab5`, unless it names another commit. The record stays
 
 The record says "the client", "the package" or "the core" of work that
 different parts do. Each such sentence is read of the part that does the work.
-A host with no React has the core's part alone, and does the rest itself; a
-host that lays a screen out itself does the `Journey` component's part.
+A host with no React has the core's part and a transport's, and does the rest
+itself. A host that lays a screen out itself does the `Journey` component's
+part, and draws each element itself.
 
 | Part | What it does |
 |---|---|
-| the core (`createJourneyMachine` in `src/core/journey.ts`) | names the sets on every request, checks each answer, marks a screen blocked and refuses its submit, asks to go back only where `moves.back` is true, puts no response it is handed in its snapshot, leaves the drawn screen's secret questions out of a draft, and polls a waiting Journey while something subscribes and polling is not paused |
+| the core (`createJourneyMachine` in `src/core/journey.ts`) | hands the transport the sets on every request, checks each answer, marks a screen blocked and refuses its submit, asks to go back only where `moves.back` is true, puts no response it is handed in its snapshot, leaves the drawn screen's secret questions out of a draft, and polls a waiting Journey while something subscribes and polling is not paused |
+| the transport (`graphqlTransport`, or a host's own) | sends each request and the sets in it, and settles with the server's answer or rejects with a `JourneyError` whose kind says what went wrong |
 | the hooks (`createUseJourney` in `src/hooks/use-journey.ts`, `createResponseStore` in `src/hooks/responses.ts`, `useQuestion`) | hold what a visitor types, read it for a submit, ask for a draft, where drafts are on, when a question that is not secret is answered, clear a secret, and pause polling in the background |
-| the default components (`defaultComponents` of each binding) | draw an element and the findings that name it, resolve a URL, and read a datetime's zone |
+| the default components (`defaultComponents` of each binding) | draw an element as its fields say and the findings that name it, resolve a URL, and read a datetime's zone |
 | the `Journey` component of each binding | draws the screen's title, its progress, its other findings, the notice, its elements in order, and Back |
 
 The sentences this matters most to:
@@ -1351,18 +1359,56 @@ The sentences this matters most to:
   React holds and clears what is typed into a secret question itself, since
   Decision 11's "held by that question's hook" and "the hook clears it" are
   the hooks'.
-- Decision 5, "the sets of element types its registry draws": the core has no
-  registry, and names `riddler.screens/2` whatever its option `draws` holds
-  (`supportsFor` in `src/core/journey.ts`). A host with no React that draws
-  fewer types is still sent the others, and each blocks its screen.
+- Decision 5, "the sets of element types its registry draws": the names are
+  not read from what is drawn. `riddler.screens/2` is always named, whatever a
+  registry or the core's option `draws` holds, and then what `sets` holds
+  (`supportsFor` in `src/core/journey.ts`). A host that draws fewer of
+  riddler's types is still sent the others, and each blocks its screen; a type
+  a host registers without naming its set in `sets` is not named.
+- Decision 5, "Every request the client sends names, in riddler_graphql's
+  `supports` argument", Decision 12, "A Journey that answers
+  `DRAFT_NOT_SUPPORTED`", Decision 13, "The client treats them as one", and
+  Consequences, "a server it talks to must carry riddler_graphql 0.2.0 or
+  later": true of `graphqlTransport`. A host's own transport is handed the
+  sets, and what it sends, and to what server, is its own. The core turns
+  drafts off, or makes the Journey `refused`, only where that transport rejects
+  with the kind `draft_not_supported` or `refused` (`sendDraft` and `rejected`
+  in `createJourneyMachine`).
 - Decision 5, "shows it with the notice of Decision 7": the `Journey`
   component does.
-- Decision 6, "the responses read for a submit, a button's outcome": the React
-  bindings read these. The core's `submit` passes on the outcome and the
-  responses it is handed, a response to no question on the screen included
-  (`createJourneyMachine`).
+- Decision 6, "the responses read for a submit, a button's outcome": the hooks
+  read the responses, and the `press` a component is handed the outcome
+  (`ElementView` in `src/hooks/elements.ts`). The core's `submit` passes on the
+  outcome and the responses it is handed, a response to no question on the
+  screen included (`createJourneyMachine`).
 - Decision 9, "registering a component for each by hand": a host with no React
   names the type in `draws` and its set in `sets` (`JourneyMachineOptions`).
+
+**A default component does it, so a host's own does not**
+
+What the record says of how an element is drawn is said of the default
+component of its type. A component a host registers, for a type of its own or
+in place of a default, is handed `ElementProps` (`src/hooks/types.ts`) and does
+only what it is written to do, and so does a screen a host lays out itself.
+What no component can undo is what the core and the hooks do.
+
+The sentences this matters most to:
+
+- Decision 6, "the React Native `row` lays its children out side by side
+  itself, with `align`, `justify` and a child's `weight` as flex": the default
+  `row` lays out the line, `align` and `justify` (`DefaultRow` in
+  `src/native/components.ts`). A child's `weight` is made `flex` by that
+  child's own default (`weighted`), so a host's component inside a row reads
+  `element.weight` itself. What the Notes on the React Native components and on
+  the image and divider say of a `weight` as `flex` is read the same way.
+- Decision 6, "Each draws plain semantic HTML with `data-riddler-*`
+  attributes": each element's own default writes them, `data-riddler-weight`
+  included (`marks` in `src/react/components.ts`), so a stylesheet that selects
+  on one finds it on a host's component only where that component writes it.
+- Consequences, "owns that component's look, its accessibility and what it
+  does with a value it is handed": it owns the rest of what the default did
+  too, such as drawing the findings, `heldText`, and a button as disabled on a
+  blocked screen.
 - The opening's "the client sends a datetime as the instant", and Decision
   15's "The client sends the wall time picked with the offset": the default
   `text_question` does (`DefaultTextQuestion` in each binding's
@@ -1372,6 +1418,65 @@ The sentences this matters most to:
   `elementKey` names", and its rules for image and link URLs: a default
   component does both. A host's own component is handed the findings, and the
   URL as the server sent it.
+
+**Each state machine is on its own**
+
+Each call of `useJourney`, each `Journey` component and each call of
+`createJourneyMachine` has a state machine of its own, and a changed option
+builds another in its place (`createUseJourney`). What the record says happens
+once, one at a time or from then on is said of one state machine. One built by
+a changed option, for the same `journey` or `start`, waits for the last one's
+start or resume to settle and takes the Journey it holds, and nothing else.
+
+The sentences this matters most to:
+
+- Decision 12, "One draft is in flight at a time", and Decision 14, "One poll
+  is in flight at a time": a draft or a poll still in flight on a state machine
+  that was replaced holds back none on the next. On one state machine, a poll
+  that a later `start` or `resume` overtook can still be in flight when the
+  next is sent, and its answer is dropped (`call` in `createJourneyMachine`).
+- Decision 12, "turned off for the rest of it", the opening's "turned off for a
+  Journey", and the Note on the draft, "a resume of any of them keeps them
+  off": the state machine that was answered so remembers it
+  (`createJourneyMachine`). On another, drafts are on until the Journey answers
+  so again.
+- Decision 7's "Back stays available", and Decision 8's "a `press` that submits
+  its outcome": a submit or a Back asked for while the state machine's latest
+  start, resume, read, submit or Back has not settled is ignored, and is not
+  sent later (`submit` and `back` in `createJourneyMachine`).
+- The Note on the DOM components, "a host that shows one reads the status from
+  `useJourney`": from the one it lays its screen out with, in place of the
+  `Journey` component. One called beside a `Journey` component is another state
+  machine, which asks the server itself, and given `start` starts another
+  Journey.
+
+**What an element of a host's own type holds**
+
+An element of a host's own type may hold elements of its own. Its component is
+handed `children` null and draws them itself (`ElementView`). Some of what the
+record says of every element reaches inside it, and some does not:
+
+- Decision 6, "Every walk the client makes is a walk of the tree, to any
+  depth", Decision 9, "An element of any type not registered", and the
+  opening's "with the fallback for anything unregistered": the walk that blocks
+  a screen enters a `group` and a `row` alone (`undrawnElements` in
+  `src/core/guards.ts`). An element inside a registered host type blocks
+  nothing, whatever its type.
+- Decision 10, "at any depth": of a `group` or a `row`. What an element of
+  another type holds is not checked (`areElements`), so a `secret_question`
+  there that carries a `value` is not refused; `useQuestion` does not answer
+  that value (`initial` in `createResponseStore`).
+- The other walks do enter it. A question there is the screen's. In a React
+  host a submit carries the value that one that is not secret presents, or the
+  one set for it, whether the host's component draws it or not (`collect` in
+  `createResponseStore`), and a draft leaves out a secret one (`withoutSecrets`
+  in `src/core/journey.ts`). An element of a host's own type that has a key is
+  a question too (`questionKey` in `src/hooks/responses.ts`).
+- The Note on the DOM components, a finding "that names an element the client
+  does not draw, is drawn above the screen's elements": not one that names an
+  element inside a registered host type, whatever that element's type. The
+  package draws that finding nowhere, and the handle's `findings` holds it
+  (`screenFindingsOf` in `src/hooks/screen.ts`).
 
 **The transport**
 
@@ -1388,10 +1493,12 @@ The sentences this matters most to:
   settles with null instead, the Journey is `failed`, or, for a draft, the
   null is dropped (`showAnswer`, `showPayload` and `presentDraft` in
   `createJourneyMachine`).
-- A payload's own `answer` may be null. With findings beside it, that is a
-  refused move, and the drawn screen stays, or, where none is drawn, the
-  Journey is `failed` with those findings; with no findings the Journey is
-  `failed` (`showPayload`).
+- Context, "answering a union": the query does. A mutation answers a payload,
+  which holds such an answer, or null, beside a list of findings.
+- A payload's own `answer` may be null. A payload with findings is a refused
+  move, whatever its `answer` is, and the drawn screen stays, or, where none is
+  drawn, the Journey is `failed` with those findings. With no findings and a
+  null `answer` the Journey is `failed` (`showPayload`).
 - The signatures' `JourneyError`, which names `refused` and
   `draft_not_supported`, and the first item of "What this does not decide".
   The type names the kinds below, and is still open to another string; its
@@ -1407,7 +1514,9 @@ The sentences this matters most to:
   | `transport` | anything else: another code or none, a null root answer, a status outside 2xx whatever its body holds, a body that is not a GraphQL response, a request that could not be made or got no answer |
 
   An error code that is a name every JavaScript object has, such as
-  `constructor`, is given none of these kinds (`errorFor`).
+  `constructor`, is given none of these kinds: the kind is the value such an
+  object has under that name, not a string, and the message is that value's
+  text (`errorFor`).
 
 - What a rejection does to the Journey. `refused` makes it `refused`, and any
   other kind makes it `failed`, but for these: a submit or a Back rejected
@@ -1428,7 +1537,8 @@ The sentences this matters most to:
 
 - The Note of 2026-12-11 on the secret rule, "naming at most an HTTP status
   and an error code": a message can also name the root field that answered
-  null (`post` in `graphqlTransport`).
+  null (`post` in `graphqlTransport`), and for an error code such as
+  `constructor` it is the text given above.
 
 **The types, and a type the client does not draw**
 
@@ -1450,6 +1560,13 @@ The sentences this matters most to:
   "drawn only after a re-vendor and a release" is said of the package's own
   defaults: a host can register a component for the type and name its set
   before then (`registry` in `src/hooks/use-journey.ts`).
+- Decision 5, "is answered as a `JourneyWaiting`", and the second worked
+  example's "is answered the `unsupported_elements` waiting answer": unless the
+  server's host answers a fallback screen of its own in its place, as the
+  Amendment that sentence cites says. The answer to a draft is not fitted to
+  the sets where the server's host module exports `present/2` (the same
+  Amendment, its table), so it can hold a type no named set holds, and the
+  fallback applies.
 - The signatures' `useJourney`, a function: each binding declares it a
   constant of that function's type (`src/react/binding.ts`,
   `src/native/binding.ts`).
@@ -1465,11 +1582,16 @@ The sentences this matters most to:
   or whose `elementKey` is there and is neither a string nor null
   (`isPayload`). A finding's other fields are not checked.
 - Decision 10, "with the fields each requires": a field of an answer that the
-  schema file lets be null may also be left out (`isAnswer`).
-- Decision 10, "at any depth": of a `group` or a `row`. What an element of
-  another type holds is not checked (`areElements`).
+  schema file lets be null may also be left out (`isAnswer`). One of them is not
+  then read as null: a waiting answer with no `retryAfterMs` is asked again with
+  no wait, so neither Decision 14's "after 3000 ms where the hint is null" nor
+  its floor holds of it (`pollDelay` in `src/core/journey.ts`).
+  `graphqlTransport` asks for that field on every request, and the type of an
+  answer a host's own transport settles with requires it (`JourneyAnswer` in
+  `src/core/envelope.ts`).
 - Decision 10, "An answer that fails a guard puts the Journey in the `failed`
-  state": any answer but a draft's, which is dropped (`presentDraft`).
+  state", and the Note on the secret rule's "the Journey is `failed` with a
+  fixed message": any answer but a draft's, which is dropped (`presentDraft`).
 - Decision 10, "are not checked at run time", and Consequences' "an element of
   a known type with a malformed field is drawn as the server sent it": true of
   the guards. The default components check what they draw, in both bindings. In
@@ -1509,11 +1631,6 @@ The sentences this matters most to:
   drawn screen holds an element the registry does not draw": it is also true
   for a waiting answer whose `reason` is `unsupported_elements`
   (`showAnswer`).
-- The Note on the DOM components, a finding "that names an element the client
-  does not draw, is drawn above the screen's elements": not where that element
-  is inside an element of a host's own type that the registry draws. The
-  package draws that finding nowhere, and the handle's `findings` holds it
-  (`screenFindingsOf` in `src/hooks/screen.ts`).
 
 **The secret rule**
 
@@ -1531,7 +1648,9 @@ empty again after a submit".
 - Decision 8's "that question's own hook", and Decision 11's "that question's
   hook": it is `useQuestion`, exported since (`src/hooks/question.ts`). With
   none mounted for a secret question, `setResponse` drops the value
-  (`setResponse` in `createResponseStore`).
+  (`setResponse` in `createResponseStore`). So Consequences' "with one hook or
+  one component" needs `useQuestion` beside `useJourney` where a host lays out a
+  screen that holds a secret question.
 - Decision 11, "`setValue`, which is `setResponse` for that element's key",
   and the signatures' comment on `setValue`: not so of a secret question,
   whose `setValue` is for one visit, as that Note says (`useQuestion`).
@@ -1552,6 +1671,9 @@ empty again after a submit".
   Note on the draft, "which the hooks have yet to call": the core sends it,
   and the hooks call it where the host turned drafts on (`setResponse` in
   `createResponseStore`).
+- Decision 12, "It is off unless the host turns it on": and where the transport
+  has no `draft`, whatever the host's `drafts` says (`draftable` in
+  `createJourneyMachine`).
 - Decision 12, "what the visitor has typed is kept", and the Note on the
   question hook, "A draft's answer that keeps the question keeps the value": a
   typed secret is kept only while the hook that holds it stays mounted
@@ -1567,10 +1689,6 @@ empty again after a submit".
   its own decides what stays mounted. What was entered in a question that is
   not secret is kept through all of these, in the hooks' store
   (`createResponseStore`).
-- Decision 12, "turned off for the rest of it", and the opening's "turned off
-  for a Journey": the state machine that was answered so remembers it
-  (`createJourneyMachine`). Where a changed option builds the state machine
-  again, drafts are on until the Journey answers so again.
 - The Note on the draft, "The same key is how a binding tells a re-present
   from a step": a question's hook also reads which Journey it is, and a
   secret question's which visit to the screen (`placeOf` in
@@ -1580,6 +1698,11 @@ empty again after a submit".
   every failed draft. And "retries either": the package does not ask again by
   itself, but a changed option that builds the state machine again asks for
   the Journey again, a refused one included (`createUseJourney`).
+- The Note of 2026-12-31 on the polling option, "The Journey it held is read
+  again, not started again": where it held none, as after a start that was
+  refused, the Path is started again. Where the host has taken `journey` and
+  `start` away since, nothing is asked, and the Journey is `idle`
+  (`createUseJourney`).
 - The first worked example, "are both shown the same refused state": both
   have the status `refused`, for which the `Journey` component draws nothing,
   as the Note on the DOM components says.
@@ -1602,8 +1725,12 @@ empty again after a submit".
   Decision 15. That host also passes a `zoneOffset`, which answers `-300` for
   the wall time picked; without it, the device's own offset is sent.
 
-**A host-relative URL**
+**A URL**
 
+- The Note on the DOM components, "a URL holding a space, a control character
+  or a backslash": a control character there, and in a `baseUrl`, is one up to
+  U+001F, or U+007F. One from U+0080 to U+009F is not refused
+  (`unsafeCharacters` in `src/hooks/urls.ts`).
 - The Note on the DOM components, "is not drawn where there is no `baseUrl` or
   where `baseUrl` is not an `https:` URL": nor where `baseUrl` has a user name
   before its host, or holds a space, a control character or a backslash
@@ -1622,6 +1749,10 @@ empty again after a submit".
   the group, are drawn with them and give a width too (`DefaultGroup` and
   `withFindings` in `src/native/components.ts`). It has no width only where
   nothing drawn there has one of its own. A `banner` is as that Note says.
+- The same Note, "with other elements beside it the row runs past its edge":
+  where one of them has a width and no `weight`. One that has a `weight` is
+  given what the full-width one leaves of the row, which is nothing, so it has
+  no width (`weighted` and `imageSizes`).
 - The same Note, "It now takes its `size`'s height": a `banner` has no height
   of its own, and takes the height its 3 to 1 shape gives it (`imageSizes`).
 
