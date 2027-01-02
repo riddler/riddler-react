@@ -1790,20 +1790,21 @@ so is the fifth item.
 
 The Note of 2026-12-31 on the question hook ends with a list of what changes
 from 0.1.0, introduced by "a host that changes nothing sees these answers
-change". The list lacks the first two items below, and one of its own items
-says less than the third. This Note decides nothing: the first two follow from
-that Note's rules on when a secret is cleared, and the third completes what its
-list says. This package's code is read at `c2d3315`, and 0.1.0's at `969daf0`.
+change". The items below are what that list leaves out, or says only in part.
+This Note decides nothing: each item follows from what that Note says of when a
+secret is sent and cleared, of its setter, and of two hooks mounted for one
+question. This package's code is read at `c2d3315`, and 0.1.0's at `969daf0`.
 The record stays `proposed`.
 
-- **A question React removes, or mounts again.** 0.1.0 stopped reading a
-  question in a passive effect, which can run after the update that removed it
-  (`useQuestion` in `src/hooks/responses.ts`, at `969daf0`). So a submit made
-  from a layout effect of that update, or just after it, could still send what
-  was typed into a secret question, whether an answer, an option or a host's
-  own component took the question away or mounted it again. It is now cleared
-  in the update itself (`useQuestion` in `src/hooks/question.ts`). The limits
-  that Note gives still hold, the second and the sixth above all.
+- **A secret question React removes, or mounts again.** 0.1.0 stopped reading
+  a question in a passive effect, which can run after the update that removed
+  it (`useQuestion` in `src/hooks/responses.ts`, at `969daf0`). So a submit
+  made from a layout effect of that update, or just after it, could still send
+  what was typed, where the screen drawn by then held a secret question of the
+  same key (`collect` in `createResponseStore`). It is now cleared in the
+  update itself, unless another hook mounted for the question holds it
+  (`useQuestion` in `src/hooks/question.ts`). The limits that Note gives still
+  hold, the second and the sixth above all.
 - **An answer that names another Journey.** Where a Back was refused with
   findings that name another Journey, and the question stayed mounted, 0.1.0
   kept what was typed into a secret question, and the next submit sent it to
@@ -1811,12 +1812,25 @@ The record stays `proposed`.
   screen of the same key, a submit made before the clear could do the same
   (`createUseJourney` in `src/hooks/use-journey.ts`, at `969daf0`). It is now
   cleared as the answer is taken, before anything that subscribes is told
-  (`locate` in `createJourneyMachine`, `clearEnded` in `createResponseStore`),
-  and a `setValue` kept from before the answer records nothing (`typeSecret`
-  in `createResponseStore`).
-- **The `setValue` of a question that was a secret one.** The list says that a
-  question which changes between a secret and another type gets another
-  `setValue`. The one it had as a secret question also records nothing while
-  the question is of another type (`typeSecret`). In 0.1.0 it recorded the
-  value as any other question's, so that a draft or a submit could send it
-  (`setResponse` in `createResponseStore`, at `969daf0`).
+  (`locate` in `createJourneyMachine`, `clearEnded` in `createResponseStore`).
+- **A secret question's `setValue`.** It records only through the hook that
+  answered it: while that hook is mounted, on that visit, and while the
+  question is a secret one (`useQuestion`, `typeSecret` in
+  `createResponseStore`). So one kept from before the question took another
+  type records nothing while it has that type, and neither does one handed to
+  a component that React has not mounted yet. In 0.1.0 each recorded under the
+  question's key, where a question of that key was mounted or was not a secret
+  one (`setResponse` in `createResponseStore`, at `969daf0`).
+- **A secret question hidden by an `Activity`.** Its `setValue` records while
+  it is hidden, since it is still mounted. In 0.1.0 it was not, and the
+  `setValue` did not reach it (`useQuestion`, at `969daf0`).
+- **One question drawn twice.** More changes than that both places update.
+  0.1.0 kept one hook for a key, the last to run its effects (`attach` in
+  `createResponseStore`, at `969daf0`). Only that one took what was entered,
+  and for a secret question only its value was sent, and cleared after a
+  submit; once it was removed or hidden by an `Activity`, no value was sent
+  until a hook ran its effects again. Every hook mounted for the question now
+  holds its value, so a secret question is sent whichever copy it was typed
+  into, a copy added later takes it, removing one copy keeps it while another
+  holds it, and a submit clears them all (`mounted`, `shareSecret` and
+  `clearSecrets` in `createResponseStore`).
