@@ -109,10 +109,11 @@ export interface ResponseStore {
   detach(key: string, field: Field): void;
   /**
    * Records what was typed into the secret question `key` through `from`, in
-   * every hook mounted for it; dropped where `from` is no longer mounted or
-   * the machine has left the place it was drawn at.
+   * every hook mounted for it; dropped where `from` is null or no longer
+   * mounted, or the machine has left the place it was drawn at. Any call drops
+   * the responses typed on the last screen where another, or none, is drawn.
    */
-  typeSecret(key: string, from: Field, value: unknown): void;
+  typeSecret(key: string, from: Field | null, value: unknown): void;
   /** Hands what one hook mounted for the secret question `key` holds to the others. */
   shareSecret(key: string): void;
   /**
@@ -244,7 +245,7 @@ export function createResponseStore(machine: JourneyMachine, drafts: boolean): R
       const element = drawn().get(key);
       if (element === undefined || !isSecret(element)) return;
       const hooks = mounted(key, true);
-      if (!hooks.includes(from)) return;
+      if (from === null || !hooks.includes(from)) return;
       for (const field of hooks) field.write(value);
     },
 

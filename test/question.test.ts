@@ -5,11 +5,12 @@
 
 import { createElement } from "react";
 import { describe } from "vitest";
-import { useJourney, useQuestion } from "../src/react/index.js";
+import { Journey, useJourney, useQuestion } from "../src/react/index.js";
 import { questionSuite } from "./question-suite.js";
 
 describe("useQuestion in the React DOM binding", () => {
   questionSuite({
+    Journey,
     useJourney,
     useQuestion,
     Input: ({ value, onText }) =>
