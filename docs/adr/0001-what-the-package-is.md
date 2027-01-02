@@ -1422,11 +1422,12 @@ The sentences this matters most to:
 **Each state machine is on its own**
 
 Each call of `useJourney`, each `Journey` component and each call of
-`createJourneyMachine` has a state machine of its own, and a changed option
-builds another in its place (`createUseJourney`). What the record says happens
-once, one at a time or from then on is said of one state machine. One built by
-a changed option, for the same `journey` or `start`, waits for the last one's
-start or resume to settle and takes the Journey it holds, and nothing else.
+`createJourneyMachine` has a state machine of its own, and a change of `sets`,
+of the types drawn, of `drafts` or of one of the three `polling` numbers builds
+another in its place (`createUseJourney`). What the record says happens once,
+one at a time or from then on is said of one state machine. One built by such a
+change, for the same `journey` or `start`, waits for the last one's start or
+resume to settle and takes the Journey it holds, and nothing else.
 
 The sentences this matters most to:
 
@@ -1453,8 +1454,9 @@ The sentences this matters most to:
 **What an element of a host's own type holds**
 
 An element of a host's own type may hold elements of its own. Its component is
-handed `children` null and draws them itself (`ElementView`). Some of what the
-record says of every element reaches inside it, and some does not:
+handed `children` null and draws them itself (`ElementView`). Of those it holds
+under `elements`, the one field any walk reads, some of what the record says of
+every element is true, and some is not:
 
 - Decision 6, "Every walk the client makes is a walk of the tree, to any
   depth", Decision 9, "An element of any type not registered", and the
@@ -1495,8 +1497,9 @@ record says of every element reaches inside it, and some does not:
   `createJourneyMachine`).
 - Context, "answering a union": the query does. A mutation answers a payload,
   which holds such an answer, or null, beside a list of findings.
-- A payload's own `answer` may be null. A payload with findings is a refused
-  move, whatever its `answer` is, and the drawn screen stays, or, where none is
+- A payload's own `answer` may be null, but a payload that leaves it out fails
+  the guards (`isPayload` in `src/core/guards.ts`). One that passes them and has
+  findings is a refused move, and the drawn screen stays, or, where none is
   drawn, the Journey is `failed` with those findings. With no findings and a
   null `answer` the Journey is `failed` (`showPayload`).
 - The signatures' `JourneyError`, which names `refused` and
@@ -1653,7 +1656,9 @@ empty again after a submit".
   screen that holds a secret question.
 - Decision 11, "`setValue`, which is `setResponse` for that element's key",
   and the signatures' comment on `setValue`: not so of a secret question,
-  whose `setValue` is for one visit, as that Note says (`useQuestion`).
+  whose `setValue` is for one visit, as that Note says (`useQuestion`). Their
+  comment on `value`, "the response held for its key", is read with that Note's
+  "or else the value the server presented".
 - Decision 11's "never in a snapshot, a state, an error", Decision 8's "never
   carry a secret question's response", and the Note on the draft's "Nothing
   the visitor typed is in the snapshot": each is of what the package itself
@@ -1699,8 +1704,8 @@ empty again after a submit".
   itself, but a changed option that builds the state machine again asks for
   the Journey again, a refused one included (`createUseJourney`).
 - The Note of 2026-12-31 on the polling option, "The Journey it held is read
-  again, not started again": where it held none, as after a start that was
-  refused, the Path is started again. Where the host has taken `journey` and
+  again, not started again": where it held none, as after a start the transport
+  rejected, the Path is started again. Where the host has taken `journey` and
   `start` away since, nothing is asked, and the Journey is `idle`
   (`createUseJourney`).
 - The first worked example, "are both shown the same refused state": both
