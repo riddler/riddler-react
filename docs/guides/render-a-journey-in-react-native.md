@@ -98,9 +98,9 @@ one:
 - directly in the row and with no finding, takes the row's whole width, and
   with other elements beside it the row runs past its edge;
 - with a finding beside it, or inside a `group` with no `weight`, is only as
-  wide as the finding or the group's other elements, and has no width where
-  the group holds nothing else. A `banner` takes the row's whole width there
-  too.
+  wide as the finding, or as the group's title, its findings or its other
+  elements, and has no width where none of these has one. A `banner` takes
+  the row's whole width there too.
 
 To draw either one another way, pass your own component for `image` or
 `divider` in `components`; it replaces the default, style included.

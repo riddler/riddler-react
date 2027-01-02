@@ -2,8 +2,7 @@
 
 | # | Decision | Status |
 |---|---|---|
-
-No record is written yet.
+| [0001](0001-what-the-package-is.md) | @riddler/react draws what riddler presents, in React DOM and React Native over one headless core, and runs no engine on the device | proposed |
 
 ## Format
 

@@ -1314,3 +1314,249 @@ this record states it.
 - Where a screen draws one key as both a secret question and another, a value
   set through either goes to the first of the two alone, but one set through
   the secret question never goes to the other (2027-01-01).
+
+## Note, 2027-01-01: where the code does not do what a sentence above says
+
+Each item names a sentence above by its section and a few of its words, and
+says what the code does; where the two differ, the item is the one to read.
+That the record is corrected before the next release was ruled by the
+operator, 2026-12-31. The rest is this record's own reading, taken
+2027-01-01, and it decides nothing. Every cite of this package's code in this
+Note was read at `6bf8ab5`. The record stays `proposed`.
+
+**When it was written**
+
+- The opening's "because none exists yet", and Context's "A React or React
+  Native host has no renderer": both are of 2026-12-11. The code this record
+  describes has landed since, and the Notes above cite it.
+
+**The transport**
+
+- Decision 3, "Nothing in the core knows GraphQL": true of the seam
+  (`JourneyTransport` in `src/core/transport.ts`) and of the state machine
+  (`createJourneyMachine` in `src/core/journey.ts`). The built-in transport
+  and its documents are in the core too (`graphqlTransport` in
+  `src/core/graphql-transport.ts`; `src/core/graphql-documents.ts`).
+- Decision 3, "settles with the core's envelope or rejects", and Decision 4,
+  "null by null". The schema file lets `journey`, `startJourney`,
+  `submitJourney` and `goBack` each answer null, and `JourneyTransport`'s
+  results are not nullable: a transport turns a null there into a rejection.
+  `graphqlTransport` rejects with the kind `transport`. Where an adapter
+  settles with null instead, the Journey is `failed`, or, for a draft, the
+  null is dropped (`showAnswer`, `showPayload` and `presentDraft` in
+  `createJourneyMachine`).
+- A payload's own `answer` may be null. With findings beside it, that is a
+  refused move, and the drawn screen stays, or, where none is drawn, the
+  Journey is `failed` with those findings; with no findings the Journey is
+  `failed` (`showPayload`).
+- The signatures' `JourneyError`, which names `refused` and
+  `draft_not_supported`, and the first item of "What this does not decide".
+  The type names the kinds below, and is still open to another string; its
+  constructor takes the kind and a message (`JourneyError` in
+  `src/core/transport.ts`). `graphqlTransport` rejects with them so
+  (`errorFor`, and `post` in `graphqlTransport`):
+
+  | Kind | What it is for |
+  |---|---|
+  | `refused` | the error code `NO_SUCH_JOURNEY` |
+  | `invalid_scope` | the error code `INVALID_JOURNEY_SCOPE` |
+  | `draft_not_supported` | the error code `DRAFT_NOT_SUPPORTED` |
+  | `transport` | anything else: another code or none, a null root answer, a status outside 2xx whatever its body holds, a body that is not a GraphQL response, a request that could not be made or got no answer |
+
+- What a rejection does to the Journey. `refused` makes it `refused`, and any
+  other kind makes it `failed`, but for these: a submit or a Back rejected
+  with `transport` keeps the drawn screen, a read of a waiting Journey
+  rejected with `transport` keeps the waiting answer (`rejected` in
+  `createJourneyMachine`), and a draft's rejection shows nothing, as the Note
+  of 2026-12-11 on the draft says.
+- The signature of `graphqlTransport`'s `fetch`, `typeof globalThis.fetch`.
+  The option is the part of `fetch` the transport uses, written out because
+  the core is typechecked with no DOM library (`graphqlTransport`):
+
+  ```ts
+  fetch?: (
+    url: string,
+    init: { method: string; headers: Record<string, string>; body: string },
+  ) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
+  ```
+
+- The Note of 2026-12-11 on the secret rule, "naming at most an HTTP status
+  and an error code": a message can also name the root field that answered
+  null (`post` in `graphqlTransport`).
+
+**The types, and a type the client does not draw**
+
+- Decision 4's table, `submit.schema.json` and `finding.schema.json` "read
+  beside the first": no type comes from either, and nothing here reads what
+  they say. They are vendored with the first, and the gate holds each to its
+  recorded hash (`verify` in `scripts/vendor.mjs`).
+- Decision 4, "one union discriminated on `type`, with a last member for an
+  element of any other type": `RiddlerElement` is the union of riddler's
+  types; the last member, and a host's own types, are `JourneyElement`'s, as
+  the signatures give it (`src/core/elements.generated.ts`).
+- Decision 4's "Decision 7 applies to it", Decision 9's "a later riddler's,
+  takes the fallback" and Consequences' "until then the fallback hides it,
+  blocks the submit and leaves Back available": true of a screen that is
+  answered as a screen. Where no set the client names holds the type, the
+  answer is Decision 5's waiting one, drawn as the notice with no Back. And
+  "drawn only after a re-vendor and a release" is said of the package's own
+  defaults: a host can register a component for the type and name its set
+  before then (`registry` in `src/hooks/use-journey.ts`).
+- The signatures' `useJourney`, a function: each binding declares it a
+  constant of that function's type (`src/react/binding.ts`,
+  `src/native/binding.ts`).
+
+**The guards**
+
+- The opening's "trusting the server for the rest", Decision 10's "the fields
+  of an element of a known type are not checked", the Note on the secret
+  rule's "the one exception", and Consequences' "nothing finer". The guards
+  also refuse a `secret_question` carrying a `value` (`carriesSecretValue` in
+  `src/core/guards.ts`), a `group` or a `row` whose `elements` is not a list
+  (`areElements`), and a finding whose `code` or `message` is not a string,
+  or whose `elementKey` is there and is neither a string nor null
+  (`isPayload`).
+- Decision 10, "with the fields each requires": a field of an answer that the
+  schema file lets be null may also be left out (`isAnswer`).
+- Decision 10, "at any depth": of a `group` or a `row`. What an element of
+  another type holds is not checked (`areElements`).
+- Decision 10, "An answer that fails a guard puts the Journey in the `failed`
+  state": any answer but a draft's, which is dropped (`presentDraft`).
+
+**The fallback, and what may be submitted**
+
+- Decision 2, "What a visitor may submit is read from `moves`": the `Journey`
+  component draws Back from `moves.back`, and inside it the default `button`
+  is drawn only where `moves.outcomes` lists its outcome (`DefaultButton` in
+  `src/react/components.ts` and in `src/native/components.ts`). The core's
+  `submit` does not check the outcome it is handed against that list
+  (`createJourneyMachine`), so the `press` a host's own button is handed
+  submits the element's outcome whether it is listed or not.
+- Decision 7, "The bindings draw a notice and every button disabled", and the
+  Note on the DOM components' "every button is drawn disabled": the `Journey`
+  component draws the notice, and the default `button` is the one drawn
+  disabled. A host's own button is handed `blocked` and draws itself. The core
+  refuses the submit whatever is drawn.
+- Decision 8's table, "the core derives the types drawn from the registry's
+  keys": the hook hands the registry's keys to the core, as the option
+  `draws` (`createUseJourney` in `src/hooks/use-journey.ts`). A host with no
+  React passes its own.
+- The signatures' comment on `blocked` in `JourneyHandle`, "True when the
+  drawn screen holds an element the registry does not draw": it is also true
+  for a waiting answer whose `reason` is `unsupported_elements`
+  (`showAnswer`).
+- The Note on the DOM components, a finding "that names an element the client
+  does not draw, is drawn above the screen's elements": not where that element
+  is inside an element of a host's own type that the registry draws. The
+  package draws that finding nowhere, and the handle's `findings` holds it
+  (`screenFindingsOf` in `src/hooks/screen.ts`).
+
+**The secret rule**
+
+When a typed secret is sent, when it is cleared and when it can still be sent
+are as the Note of 2026-12-31 on the question hook says. Read with it:
+Decision 8's "the hook clears the typed value after a submit", Decision 11's
+"clears it after a submit, refused or taken", the first worked example's "the
+input is empty afterwards", and the Note on the React Native components' "is
+empty again after a submit".
+
+- Decision 11, "every other question's value goes to the core's responses":
+  the core holds no responses. The hooks' store holds them
+  (`createResponseStore` in `src/hooks/responses.ts`), and the core is handed
+  them for a submit or a draft (`JourneyMachine` in `src/core/journey.ts`).
+- Decisions 8 and 11, "that question's hook": it is `useQuestion`, exported
+  since (`src/hooks/question.ts`). With none mounted for a secret question,
+  `setResponse` drops the value (`setResponse` in `createResponseStore`).
+- Decision 11, "`setValue`, which is `setResponse` for that element's key",
+  and the signatures' comment on `setValue`: not so of a secret question,
+  whose `setValue` is for one visit, as that Note says (`useQuestion`).
+- Decision 11's "never in a snapshot, a state, an error", Decision 8's "never
+  carry a secret question's response", and the Note on the draft's "Nothing
+  the visitor typed is in the snapshot": each is of what the package itself
+  puts there, and the state meant is the Journey's, since the question's hook
+  holds the value in React state of its own (`useQuestion`). What a server or
+  an adapter hands over is kept as handed: a finding's message, a field of an
+  answer this package does not know, a presented `value`, the message of a
+  `JourneyError` (`showAnswer`, `showPayload` and `rejected` in
+  `createJourneyMachine`). One that writes there what a visitor typed puts it
+  in the snapshot.
+
+**The draft, a refusal and a poll**
+
+- The Note on the secret rule, "which the core does not send yet", and the
+  Note on the draft, "which the hooks have yet to call": the core sends it,
+  and the hooks call it where the host turned drafts on (`setResponse` in
+  `createResponseStore`).
+- Decision 12, "what the visitor has typed is kept", and the Note on the
+  question hook, "A draft's answer that keeps the question keeps the value":
+  for a secret question, only where it stays in its place. One the registry
+  draws that the answer moves into or out of a `group` or a `row` is mounted
+  again and starts empty (`ElementList` in `src/hooks/elements.ts`).
+- Decision 12, "turned off for the rest of it", and the opening's "turned off
+  for a Journey": the state machine that was answered so remembers it
+  (`createJourneyMachine`). Where a changed option builds the state machine
+  again, drafts are on until the Journey answers so again.
+- The Note on the draft, "The same key is how a binding tells a re-present
+  from a step": a question's hook also reads which Journey it is, and a
+  secret question's which visit to the screen (`placeOf` in
+  `src/core/journey.ts`).
+- Decision 13, "a refusal mid-Journey ends what the client may show": not a
+  draft's, which leaves the screen drawn, as the Note on the draft says of
+  every failed draft. And "retries either": the package does not ask again by
+  itself, but a changed option that builds the state machine again asks for
+  the Journey again, a refused one included (`createUseJourney`).
+- The first worked example, "are both shown the same refused state": both
+  have the status `refused`, for which the `Journey` component draws nothing,
+  as the Note on the DOM components says.
+- Decision 14, "Polling stops on a screen, on done, on a refusal": and where
+  the Journey is `failed` (`shouldPoll` in `createJourneyMachine`).
+
+**A datetime's zone**
+
+- The opening's "a host passing a `timeZone` to override it", the signatures'
+  comment on `timeZone`, and the second worked example's "A host that passes
+  `timeZone="America/New_York"`": `timeZone` alone changes nothing (`hostZone`
+  in `src/hooks/datetime.ts`), as the Note on the DOM components says of
+  Decision 15. That host also passes a `zoneOffset`, which answers `-300` for
+  the wall time picked; without it, the device's own offset is sent.
+
+**React Native**
+
+- The Note on the React Native components, "React Native ties no `Text` to an
+  input": on Android a `TextInput` takes `accessibilityLabelledBy`
+  (`TextInput` of react-native 0.89.0). The package does not set it, and names
+  each control as that Note says (`controlName` in
+  `src/native/components.ts`).
+- The Note of 2026-12-31 on the image and divider, "is only as wide as the
+  finding's text or the group's other elements, and has no width where the
+  group holds nothing else": the group's title, and the findings that name
+  the group, are drawn with them and give a width too (`DefaultGroup` and
+  `withFindings` in `src/native/components.ts`). It has no width only where
+  nothing drawn there has one of its own. A `banner` is as that Note says.
+- The same Note, "It now takes its `size`'s height": a `banner` has no height
+  of its own, and takes the height its 3 to 1 shape gives it (`imageSizes`).
+
+**The question hook**
+
+- The Note of 2026-12-31 on it, "The rest of this Note is this record's own
+  reading": the rest is what that Note does not say was ruled.
+- "`value` is what the visitor has entered, or else the value the server
+  presented": where the same Journey answers the same screen key with a new
+  presented value, a question that is not secret, and that nothing was entered
+  in, goes on showing the first one, and a submit sends the new one
+  (`useQuestion`, `collect` in `createResponseStore`). It shows the new one
+  once its hook is mounted again, or the state machine is built again. 0.1.0
+  does the same.
+- "where a question that React had not redrawn kept it": 0.1.0 also kept a
+  secret, even once React had redrawn the screen, where a Back was answered
+  with another Journey's screen of the same key, and a submit sent it to that
+  Journey (`ElementList` in `src/hooks/elements.ts`, read at `969daf0`). It is
+  cleared there now.
+
+**What is still open.** Of "What this does not decide", the first item is
+answered by the table of kinds above. The second is answered by `polling`, in
+the Note of 2026-12-31 on it, and by `unknownText` and what is said of classes
+in the Note on the DOM components, which also answers the third. Of the fourth, the
+versions are the peer ranges in `package.json`, `react` 18.2 or 19 and
+`react-native` 0.79 or later; a device or simulator run is still open, and so
+is the fifth item.
