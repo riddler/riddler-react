@@ -1330,6 +1330,47 @@ Note was read at `6bf8ab5`. The record stays `proposed`.
   Native host has no renderer": both are of 2026-12-11. The code this record
   describes has landed since, and the Notes above cite it.
 
+**Which part of the package does it**
+
+The record says "the client", "the package" or "the core" of work that
+different parts do. Each such sentence is read of the part that does the work.
+A host with no React has the core's part alone, and does the rest itself; a
+host that lays a screen out itself does the `Journey` component's part.
+
+| Part | What it does |
+|---|---|
+| the core (`createJourneyMachine` in `src/core/journey.ts`) | names the sets on every request, checks each answer, marks a screen blocked and refuses its submit, asks to go back only where `moves.back` is true, puts no response it is handed in its snapshot, leaves the drawn screen's secret questions out of a draft, and polls a waiting Journey while something subscribes and polling is not paused |
+| the hooks (`createUseJourney` in `src/hooks/use-journey.ts`, `createResponseStore` in `src/hooks/responses.ts`, `useQuestion`) | hold what a visitor types, read it for a submit, ask for a draft, where drafts are on, when a question that is not secret is answered, clear a secret, and pause polling in the background |
+| the default components (`defaultComponents` of each binding) | draw an element and the findings that name it, resolve a URL, and read a datetime's zone |
+| the `Journey` component of each binding | draws the screen's title, its progress, its other findings, the notice, its elements in order, and Back |
+
+The sentences this matters most to:
+
+- Decision 1's row for the core, "the secret and draft rules": a host with no
+  React holds and clears what is typed into a secret question itself, since
+  Decision 11's "held by that question's hook" and "the hook clears it" are
+  the hooks'.
+- Decision 5, "the sets of element types its registry draws": the core has no
+  registry, and names `riddler.screens/2` whatever its option `draws` holds
+  (`supportsFor` in `src/core/journey.ts`). A host with no React that draws
+  fewer types is still sent the others, and each blocks its screen.
+- Decision 5, "shows it with the notice of Decision 7": the `Journey`
+  component does.
+- Decision 6, "the responses read for a submit": the hooks read them. The
+  core's `submit` passes on what it is handed, a response to no question on
+  the screen included (`createJourneyMachine`).
+- Decision 9, "registering a component for each by hand": a host with no React
+  names the type in `draws` and its set in `sets` (`JourneyMachineOptions`).
+- The opening's "the client sends a datetime as the instant", and Decision
+  15's "The client sends the wall time picked with the offset": the default
+  `text_question` does (`DefaultTextQuestion` in each binding's
+  `components.ts`). A host's own component, `useQuestion`, `setResponse` and
+  the core add no offset.
+- The Note on the DOM components, "A finding is drawn beside the element its
+  `elementKey` names", and its rules for image and link URLs: a default
+  component does both. A host's own component is handed the findings, and the
+  URL as the server sent it.
+
 **The transport**
 
 - Decision 3, "Nothing in the core knows GraphQL": true of the seam
@@ -1422,6 +1463,22 @@ Note was read at `6bf8ab5`. The record stays `proposed`.
   another type holds is not checked (`areElements`).
 - Decision 10, "An answer that fails a guard puts the Journey in the `failed`
   state": any answer but a draft's, which is dropped (`presentDraft`).
+- Decision 10, "are not checked at run time", and Consequences' "an element of
+  a known type with a malformed field is drawn as the server sent it": true of
+  the guards. The default components check what they draw, in both bindings. In
+  place of an element, one draws only the findings that name it, or nothing,
+  for a heading whose `text` is not a text or is blank, or whose `level` is not
+  a whole number from 1 to 6 (`DefaultHeading`); an image whose `src` is not
+  drawn (`DefaultImage`); a link whose `href` is not drawn, or whose `label` is
+  not a text or is blank (`DefaultLink`); and a button whose `outcome` is not a
+  text, or is one the screen does not offer (`DefaultButton`). The list in the
+  Note on the DOM components of when a default draws no markup is read with
+  these. Any other malformed field is drawn as far as the default can, which
+  need not be as it was sent, and drawing one can throw, such as a button's
+  `label` that is an object. None of this blocks the screen.
+- The Note on the DOM components, "`authorMessage` where it has one", and the
+  "Where absent" of its text props: a blank text counts as absent (`present`
+  in `src/hooks/screen.ts`).
 
 **The fallback, and what may be submitted**
 
@@ -1461,7 +1518,7 @@ input is empty afterwards", and the Note on the React Native components' "is
 empty again after a submit".
 
 - Decision 11, "every other question's value goes to the core's responses":
-  the core holds no responses. The hooks' store holds them
+  the core's snapshot holds no responses. The hooks' store holds them
   (`createResponseStore` in `src/hooks/responses.ts`), and the core is handed
   them for a submit or a draft (`JourneyMachine` in `src/core/journey.ts`).
 - Decisions 8 and 11, "that question's hook": it is `useQuestion`, exported
@@ -1510,6 +1567,12 @@ empty again after a submit".
   as the Note on the DOM components says.
 - Decision 14, "Polling stops on a screen, on done, on a refusal": and where
   the Journey is `failed` (`shouldPoll` in `createJourneyMachine`).
+- Decision 14, "it pauses while the page is hidden or the app is in the
+  background, asking once on return": the React bindings do it, through
+  `useJourney` (`watchVisibility` in `src/react/visibility.ts`, `watchAppState`
+  in `src/native/app-state.ts`, `createUseJourney`), and React Native's
+  `inactive` state pauses too. A host that drives `createJourneyMachine` itself
+  calls `pausePolling` and `resumePolling`.
 
 **A datetime's zone**
 
@@ -1519,6 +1582,13 @@ empty again after a submit".
   in `src/hooks/datetime.ts`), as the Note on the DOM components says of
   Decision 15. That host also passes a `zoneOffset`, which answers `-300` for
   the wall time picked; without it, the device's own offset is sent.
+
+**A host-relative URL**
+
+- The Note on the DOM components, "is not drawn where there is no `baseUrl` or
+  where `baseUrl` is not an `https:` URL": nor where `baseUrl` has a user name
+  before its host, or holds a space, a control character or a backslash
+  (`originOf` in `src/hooks/urls.ts`).
 
 **React Native**
 
@@ -1556,7 +1626,7 @@ empty again after a submit".
 **What is still open.** Of "What this does not decide", the first item is
 answered by the table of kinds above. The second is answered by `polling`, in
 the Note of 2026-12-31 on it, and by `unknownText` and what is said of classes
-in the Note on the DOM components, which also answers the third. Of the fourth, the
-versions are the peer ranges in `package.json`, `react` 18.2 or 19 and
-`react-native` 0.79 or later; a device or simulator run is still open, and so
-is the fifth item.
+in the Note on the DOM components, which also answers the third. Of the
+fourth, the versions are the peer ranges in `package.json`, `react` 18.2 or 19
+and `react-native` 0.79 or later; a device or simulator run is still open, and
+so is the fifth item.
