@@ -1357,6 +1357,22 @@ export function questionSuite(binding: Binding): void {
       });
     });
 
+    // Sabotage: an answer's clear that looks for the question at the top level
+    // alone turns these red.
+    it.each(["row", "group"])(
+      "by nothing, in a %s, keeps its value through a draft's answer that keeps it",
+      async (type) => {
+        const nested = () => [firstName, { type, key: "pin_box", elements: [pin] }];
+        const { fake } = await onDetails({ ...components(), drafts: true }, draw);
+        await act(() => drafted(fake, nested()));
+        await run(() => shown.get("pin")?.setValue(typedPin));
+        await act(() => drafted(fake, nested()));
+        expect(shows("pin", typedPin)).toBe(true);
+        await submit();
+        expect(fake.responses().map((sent) => sent.library_pin === typedPin)).toEqual([true]);
+      },
+    );
+
     it("by nothing, keeps its value through a draft's answer that keeps it, and through one that comes too late", async () => {
       const { fake, options } = await onDetails({ ...components(), drafts: true }, draw);
       await act(() => drafted(fake, [firstName, pin]));
@@ -1600,6 +1616,150 @@ export function questionSuite(binding: Binding): void {
         await press("Go");
         const [sent = {}] = fake.responses().slice(-1);
         expect([Object.keys(sent), sent.first_name === ""]).toEqual([["first_name"], true]);
+      },
+    );
+  });
+
+  describe("another Journey's answer, its screen of the same key, in the package's own Journey", () => {
+    const go = { type: "button", key: "go", label: "Go", outcome: "details_submitted" };
+    const lastName = { type: "text_question", key: "last_name", label: "Last name" };
+    const asking = (first: string, last: string) =>
+      screenOf("patron_details", [
+        { ...firstName, value: first },
+        { ...lastName, value: last },
+        go,
+      ]);
+    const Named = (props: ElementProps): ReactNode => {
+      shown.set((props.element as { key: string }).key, props);
+      return null;
+    };
+    const press = (label: string) =>
+      run(() => {
+        const buttons = Array.from(container.querySelectorAll("button")) as {
+          textContent: string;
+          click(): void;
+        }[];
+        buttons.find((each) => each.textContent === label)?.click();
+      });
+    const values = () => [shown.get("first_name")?.value, shown.get("last_name")?.value];
+    type Fake = ReturnType<typeof heldTransport>;
+    const answers: [string, (fake: Fake) => Promise<void>][] = [
+      [
+        "a submit's answer",
+        async (fake) => {
+          await press("Go");
+          await answer(fake, payload(asking("Grace", "Ito"), [], "journey-2"));
+        },
+      ],
+      [
+        "a Back's answer",
+        async (fake) => {
+          await press("Back");
+          await answer(fake, payload(asking("Grace", "Ito"), [], "journey-2"));
+        },
+      ],
+      [
+        "findings that leave up a screen answered before",
+        async (fake) => {
+          await press("Go");
+          await answer(fake, payload(asking("Grace", "Ito")));
+          await press("Go");
+          await answer(
+            fake,
+            payload(null, [{ ...finding, elementKey: "first_name" }], "journey-2"),
+          );
+        },
+      ],
+    ];
+
+    // Sabotage: leaving the place out of what the hook holds its value by turns
+    // these red: the last value is shown, and the new one sent.
+    it.each(answers)("%s, shows what a submit sends", async (_name, go) => {
+      const fake = heldTransport();
+      const components = { text_question: Named } as NonNullable<UseJourneyOptions["components"]>;
+      await run(() => {
+        const { transport } = fake;
+        root.render(createElement(Journey, { transport, journey: "journey-1", components }));
+      });
+      await answer(fake, asking("Ada", "Diaz"));
+      await type("last_name", "Rosa");
+      expect(values()).toEqual(["Ada", "Rosa"]);
+      await go(fake);
+      expect(values()).toEqual(["Grace", "Rosa"]);
+      await press("Go");
+      const [sent = {}] = fake.responses().slice(-1);
+      expect([sent.first_name, sent.last_name]).toEqual(values());
+      expect(fake.last().request.journey).toBe("journey-2");
+    });
+  });
+
+  describe("a key that is both a secret question's and another's, in the package's own Journey", () => {
+    const open = { type: "text_question", key: "library_pin", label: "PIN", value: "none" };
+    const go = { type: "button", key: "go", label: "Go", outcome: "details_submitted" };
+    /** One component for both types, so a key that changes type keeps it mounted. */
+    const Either = (props: ElementProps): ReactNode => {
+      shown.set((props.element as { type: string }).type, props);
+      return null;
+    };
+    const components = {
+      text_question: Either,
+      secret_question: Either,
+    } as NonNullable<UseJourneyOptions["components"]>;
+    async function drawing(elements: object[]) {
+      const fake = heldTransport();
+      await run(() => {
+        const { transport } = fake;
+        root.render(createElement(Journey, { transport, journey: "journey-1", components }));
+      });
+      await answer(fake, screenOf("patron_details", [...elements, go]));
+      return fake;
+    }
+    const press = () =>
+      run(() => {
+        const buttons = Array.from(container.querySelectorAll("button")) as {
+          textContent: string;
+          click(): void;
+        }[];
+        buttons.find((each) => each.textContent === "Go")?.click();
+      });
+    const setter = (name: string) => shown.get(name)?.setValue;
+
+    // Sabotage: a setter that stays the same function for its key turns these red.
+    it.each([
+      ["a secret question that becomes a text question", pin, open],
+      ["a text question that becomes a secret question", open, pin],
+    ])("%s gets another setValue, and not the value", async (_name, first, next) => {
+      const fake = await drawing([first]);
+      const before = setter(first.type);
+      await type(first.type, secondPin);
+      expect(shows(first.type, secondPin)).toBe(true);
+      await press();
+      await answer(fake, payload(screenOf("patron_details", [next, go])));
+      expect(shows(next.type, next === open ? "none" : undefined)).toBe(true);
+      expect(setter(next.type) === before).toBe(false);
+    });
+
+    const nested = { type: "row", key: "pin_row", elements: [pin] };
+    // Sabotage: a secret question's setter that goes by its key alone turns the
+    // third red; a text question's that writes to no secret one, the first;
+    // typing that records nothing in the secret one, the second; and a
+    // response that is not shown, the last.
+    it.each([
+      ["the secret one first, set through the other", [nested, open], open, [true, false, true]],
+      ["the secret one first, set through it", [nested, open], pin, [true, false, true]],
+      ["the secret one last, set through it", [open, nested], pin, [false, false, false]],
+      ["the secret one last, set through the other", [open, nested], open, [false, true, true]],
+    ])(
+      "drawn at once, %s, goes to the first alone, and never from the secret one to the other",
+      async (_name, elements, through, expected) => {
+        const fake = await drawing(elements);
+        await type(through.type, secondPin);
+        const inSecret = shows("secret_question", secondPin);
+        const inText = shows("text_question", secondPin);
+        await press();
+        expect([inSecret, inText, fake.responses()[0]?.library_pin === secondPin]).toEqual(
+          expected,
+        );
       },
     );
   });
