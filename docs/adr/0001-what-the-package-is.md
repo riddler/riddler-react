@@ -1275,8 +1275,11 @@ registry draws hold their values with the same hook (`ElementView` in
 
 These rules hold for the elements the registry draws too, so a host that
 changes nothing sees these answers change. That each stands was ruled by the
-operator, 2026-12-31; that a secret question still drawn from a handle kept past
-a rebuild is emptied by it was ruled by the operator, 2027-01-01:
+operator, 2026-12-31, or, where the item ends with that date, 2027-01-01. For a
+question that is not secret there is a rule, ruled by the operator, 2027-01-01:
+a difference from 0.1.0 is accepted where no answer goes to another Journey or
+screen where 0.1.0 did not send it, what is shown matches what is sent, and
+this record states it.
 
 - A secret question that an `Activity` hides is sent in a submit and then
   cleared, where it was left out and could stay.
@@ -1290,13 +1293,24 @@ a rebuild is emptied by it was ruled by the operator, 2027-01-01:
   Journey leaves, is gone when the question returns, where a question that
   React had not redrawn kept it.
 - A secret question still drawn from a handle the host kept is emptied by the
-  first rebuild after that handle, where it kept what was typed.
+  first rebuild after that handle, where it kept what was typed (2027-01-01).
 - A text question whose host keeps the last screen's handle until the next
   screen arrives, past a rebuild or a change of Journey, shows there what a
   submit sends, where it could show the old value and send the new. That is
   the value the server presents, or, where another Journey's screen has the
   same key, what the visitor had typed, which can carry to it.
+- Where a submit or a Back is answered with another Journey's screen of the
+  same key, a question there that is not secret, and that nothing was entered
+  in, shows the value that screen presents, which is what a submit sends; it
+  went on showing the last Journey's value while a submit sent the new one.
+  Findings that name another Journey and leave the screen up have it show what
+  the screen presents by then too, under the rule above (2027-01-01).
 - A response to a question that is not secret, set while an `Activity` hides
-  it or as it mounts, shows; a key drawn twice updates in both places; and a
-  question that changes between a secret and another type does not carry its
-  value over.
+  it, as it mounts or just after, shows; one question drawn twice updates in
+  both places; and a question that changes between a secret and another type
+  does not carry its value over.
+- A question that changes between a secret and another type gets another
+  `setValue`, where it kept the same one (2027-01-01).
+- Where a screen draws one key as both a secret question and another, a value
+  set through either goes to the first of the two alone, but one set through
+  the secret question never goes to the other (2027-01-01).
