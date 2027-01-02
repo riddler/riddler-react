@@ -1175,9 +1175,9 @@ laid a screen out itself could not submit a screen holding a
 `secret_question`. That such a host calls that hook, exported as
 `useQuestion(handle, element)` and answering the value and a setter, that the
 host keeps its layout, and that the package holds the secret and clears it
-after a submit, was ruled by the operator, 2026-12-31. The rest of this Note
-is this record's own reading, taken the same day. The record stays
-`proposed`.
+after a submit, was ruled by the operator, 2026-12-31. Each later ruling is
+cited below with its date. The rest of this Note is this record's own
+reading, of 2026-12-31 and 2027-01-01. The record stays `proposed`.
 
 Both `@riddler/react` and `@riddler/react/native` export it (`useQuestion` in
 `src/hooks/question.ts`), as the package declares it:
@@ -1243,10 +1243,10 @@ registry draws hold their values with the same hook (`ElementView` in
      of the last state machine is held for that handle, through later rebuilds
      too, and a submit through that handle sends it.
   6. Before React 19.2, a question removed while a `Suspense` hides it counts
-     as mounted until React runs the passive effects of the commit that
-     removed it (`useQuestion`). That outlasts the commit: a visitor's own
-     click or key press can land in it. It has no fixed length, and a busy
-     page makes it longer.
+     as mounted, for a submit and for its `setValue` alike, until React runs
+     the passive effects of the commit that removed it (`useQuestion`). That
+     outlasts the commit: a visitor's own click or key press can land in it.
+     It has no fixed length, and a busy page makes it longer.
 
   A case like these is accepted where all three of these hold: the secret goes
   only to the Journey and the screen it was typed for; 0.1.0 does the same, or
@@ -1256,18 +1256,20 @@ registry draws hold their values with the same hook (`ElementView` in
   fourth and fifth are accepted, and the second for a rebuild, was ruled by the
   operator, 2027-01-01. That the sixth is accepted was ruled by the operator,
   2026-12-31, and for as long as this Note says it lasts, 2027-01-01.
-- **When neither `journey` nor `start` is given any more**, no other Journey is
-  asked for: the screen stays, and so does what was typed (`createUseJourney`).
-- **The setter is one visit's.** A secret question's `setValue` is a new
-  function on each visit to its screen, and one kept past its visit, or past
-  the unmount, records nothing (`useQuestion`, `typeSecret` in
-  `createResponseStore`). Another question's stays the same from screen to
-  screen.
+- **Taking `journey` and `start` away** asks for no other Journey. By itself
+  it leaves the screen, and what was typed, as they were (`createUseJourney`).
+- **A secret question's setter is one visit's.** Its `setValue` is a new
+  function on each visit to its screen, and one kept past its visit, or after
+  its hook is no longer mounted, records nothing (`useQuestion`, `typeSecret`
+  in `createResponseStore`). Another question's, kept so, still records under
+  its key until a rebuild, as in 0.1.0 (`setResponse` in
+  `createResponseStore`): where a later screen holds that key, it reaches the
+  question there, a secret one included.
 - **Two hooks mounted for one question hold one value.** What is entered
-  through either is in both, and unmounting either leaves the other's. A
-  second one mounted later is empty until React runs its effects, and then
-  takes the secret the first holds (`typeSecret` and `shareSecret` in
-  `createResponseStore`).
+  through either is in both, and unmounting either leaves the other's. For a
+  secret question, a second one mounted later is empty until React runs its
+  effects, and then takes what the first holds (`typeSecret` and
+  `shareSecret` in `createResponseStore`).
 - **What a host does with the `value` it is handed** - logging it, say - is
   the host's, as Decision 8 has it for a replacement component.
 
@@ -1278,9 +1280,8 @@ a rebuild is emptied by it was ruled by the operator, 2027-01-01:
 
 - A secret question that an `Activity` hides is sent in a submit and then
   cleared, where it was left out and could stay.
-- A `setValue` kept past its screen or its component writes to no secret
-  question, and a secret question's `setValue` is a new function on each
-  visit.
+- A secret question's `setValue` is a new function on each visit, and one kept
+  past its visit, or after its hook is no longer mounted, records nothing.
 - A component that sets a secret as it mounts has it sent, where it was
   dropped. One case stays dropped, in development alone: before React 19.2,
   `StrictMode` runs a component's effects twice, and one whose own cleanup
@@ -1294,7 +1295,7 @@ a rebuild is emptied by it was ruled by the operator, 2027-01-01:
   screen arrives, past a rebuild or a change of Journey, shows there what a
   submit sends, where it could show the old value and send the new. That is
   the value the server presents, or, where another Journey's screen has the
-  same key, what the visitor had typed, which carries to it.
+  same key, what the visitor had typed, which can carry to it.
 - A response to a question that is not secret, set while an `Activity` hides
   it or as it mounts, shows; a key drawn twice updates in both places; and a
   question that changes between a secret and another type does not carry its

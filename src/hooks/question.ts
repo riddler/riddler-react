@@ -70,9 +70,11 @@ interface Held {
  * change of `polling`, `sets`, `drafts` or the types drawn restarts the
  * Journey and clears it too. What is typed after that into a question still
  * drawn from an older handle is not cleared by a later such change, and a
- * submit through that handle sends it. `setValue` is a new function on each
- * visit to the screen. Keeping `value` out of the host's own logs and state is
- * the host's.
+ * submit through that handle sends it. A secret question's `setValue` is a new
+ * function on each visit to the screen, and one kept after the screen or the
+ * component is gone records nothing; another question's still records under its
+ * key, which can reach a later question of that key, a secret one included.
+ * Keeping `value` out of the host's own logs and state is the host's.
  *
  * Each clear has limits, and until it comes a submit can still send the secret,
  * to the Journey it was typed for. A change the host makes clears nothing until
@@ -80,8 +82,9 @@ interface Held {
  * the effect that asks for the other Journey. A submit the host's own code
  * makes while React applies an update, or just as a submit settles, can come
  * before the clear. Before React 19.2, a question removed while a `Suspense`
- * hides it keeps its secret until React runs the passive effects of the commit
- * that removed it, and a visitor's own click or key press can land before then.
+ * hides it keeps its secret, and its `setValue` still records, until React runs
+ * the passive effects of the commit that removed it, and a visitor's own click
+ * or key press can land before then.
  * The Note of 2026-12-31 on the question hook, in ADR-0001, lists the limits.
  *
  * Mounted twice for one question, both hold one value; one mounted later takes

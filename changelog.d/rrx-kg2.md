@@ -5,11 +5,11 @@
 ### Changed
 
 - A `secret_question` that a React `Activity` hides is sent in a submit made while it is hidden; it was left out before.
-- A `setValue` kept after its screen or its component is gone no longer writes to a `secret_question`.
+- A `secret_question`'s `setValue`, kept after its screen or its component is gone, records nothing, except in the last case that Note lists. Another question's still records under its key, as before, and so reaches a later question of that key, a `secret_question` included.
 - A `secret_question`'s `setValue` is a new function on each visit to its screen, so list it in an effect's dependencies.
 - A custom component that sets a `secret_question`'s value as it mounts now has it sent; it was dropped before. In development under `StrictMode` before React 19.2, a component whose own cleanup empties the value can still have it dropped.
 - What is typed into a `secret_question` is cleared as soon as an answer, a draft's included, no longer holds that question, so the visitor types it again if the question returns; it could be kept before.
-- A text question whose host keeps the last screen's handle until the next screen arrives, past a change of `journey` or of an option that restarts the Journey, now shows there what a submit sends: the value the server presents, or what the visitor had typed where another Journey's screen has the same key. Before, it could show the old value while a submit sent the new.
+- A text question whose host keeps the last screen's handle until the next screen arrives, past a change of `journey` or of an option that restarts the Journey, now shows there what a submit sends: the value the server presents, or, where another Journey's screen has the same key, what the visitor had typed, which can carry to it. Before, it could show the old value while a submit sent the new.
 - A `secret_question` still drawn from a handle the host kept is emptied by the next change of `polling`, `sets`, `drafts` or the types drawn; before, it could still show and send what was typed. What is typed into it after that change is not emptied by a later one, and a submit through that handle sends it.
 - A response to a question that is not secret, set while an `Activity` hides it or as it mounts, now shows.
 - A question key drawn twice updates in both places.
