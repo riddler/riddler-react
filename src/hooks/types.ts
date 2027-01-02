@@ -22,7 +22,11 @@ export interface ElementProps<E extends JourneyElement = JourneyElement> {
    * hook alone (ADR-0001, Decision 11). Undefined for an element that is not a question.
    */
   value: unknown;
-  /** `setResponse` for this element's key; a no-op for an element that is not a question. */
+  /**
+   * `setResponse` for this element's key; a no-op for an element that is not a
+   * question. A secret question's is for one visit to its screen; see
+   * `useQuestion`.
+   */
   setValue(value: unknown): void;
   /**
    * For a `button`, `submit` with its outcome, through the core, which

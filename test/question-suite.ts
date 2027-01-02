@@ -1604,6 +1604,51 @@ export function questionSuite(binding: Binding): void {
     );
   });
 
+  describe("a setValue kept after its screen is gone, where the next screen holds its key", () => {
+    const open = { type: "text_question", key: "library_pin", label: "PIN" };
+    const go = { type: "button", key: "go", label: "Go", outcome: "details_submitted" };
+    const Kept = (props: ElementProps): ReactNode => {
+      shown.set((props.element as { key: string }).key, props);
+      return null;
+    };
+
+    // Sabotage: a secret question's setter that goes by its key alone turns the
+    // first two red, and a text question's that asks for its own hook the last two.
+    it.each([
+      ["a secret question's records nothing", "a secret question", pin, pin, false],
+      ["a secret question's records nothing", "a text question", pin, open, false],
+      ["a text question's still records", "a secret question", open, pin, true],
+      ["a text question's still records", "a text question", open, open, true],
+    ])("%s in %s", async (_name, _later, first, later, records) => {
+      const fake = heldTransport();
+      const components = {
+        text_question: Kept,
+        secret_question: Kept,
+      } as NonNullable<UseJourneyOptions["components"]>;
+      await run(() => {
+        const { transport } = fake;
+        root.render(createElement(Journey, { transport, journey: "journey-1", components }));
+      });
+      await answer(fake, screenOf("patron_details", [first]));
+      const kept = shown.get("library_pin")?.setValue;
+      const press = (label: string) =>
+        run(() => {
+          const buttons = Array.from(container.querySelectorAll("button")) as {
+            textContent: string;
+            click(): void;
+          }[];
+          buttons.find((each) => each.textContent === label)?.click();
+        });
+      await press("Back");
+      await answer(fake, payload(screenOf("card_choice", [later, go])));
+      await run(() => kept?.(secondPin));
+      expect(shows("library_pin", secondPin)).toBe(records);
+      await press("Go");
+      expect(fake.sentKeys()).toEqual([records ? ["library_pin"] : []]);
+      expect(fake.responses().some((sent) => holdsPin(sent))).toBe(records);
+    });
+  });
+
   // React 18's legacy root draws each change in the call that makes it, so what
   // a component throws as it is drawn comes back to whoever made the change.
   describe.skipIf(!renderLegacy)(
