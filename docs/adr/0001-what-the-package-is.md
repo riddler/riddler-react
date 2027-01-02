@@ -1786,15 +1786,16 @@ fourth, the versions are the peer ranges in `package.json`, `react` 18.2 or 19
 and `react-native` 0.79 or later; a device or simulator run is still open, and
 so is the fifth item.
 
-## Note, 2027-01-01: what the question hook's list of changes leaves out
+## Note, 2027-01-02: changes from 0.1.0 the question hook's list leaves out
 
 The Note of 2026-12-31 on the question hook ends with a list of what changes
 from 0.1.0, introduced by "a host that changes nothing sees these answers
-change". The items below are what that list leaves out, or says only in part.
-This Note decides nothing: each item follows from what that Note says of when a
-secret is sent and cleared, of its setter, and of two hooks mounted for one
-question. This package's code is read at `c2d3315`, and 0.1.0's at `969daf0`.
-The record stays `proposed`.
+change". The items below are among what that list leaves out, or says only in
+part; neither the list nor this Note is offered as every difference. This Note
+decides nothing: what it says of a secret follows from that Note's rules on
+when a secret is sent and cleared, on its setter, and on two hooks mounted for
+one question. This package's code is read at `c2d3315`, and 0.1.0's at
+`969daf0`. The record stays `proposed`.
 
 - **A secret question React removes, or mounts again.** 0.1.0 stopped reading
   a question in a passive effect, which can run after the update that removed
@@ -1814,7 +1815,7 @@ The record stays `proposed`.
   cleared as the answer is taken, before anything that subscribes is told
   (`locate` in `createJourneyMachine`, `clearEnded` in `createResponseStore`).
 - **A secret question's `setValue`.** It records only through the hook that
-  answered it: while that hook is mounted, on that visit, and while the
+  answered it: while that hook stays mounted, on that visit, and while the
   question is a secret one (`useQuestion`, `typeSecret` in
   `createResponseStore`). So one kept from before the question took another
   type records nothing while it has that type, and neither does one handed to
@@ -1824,7 +1825,8 @@ The record stays `proposed`.
 - **A secret question hidden by an `Activity`.** Its `setValue` records while
   it is hidden, since it is still mounted. In 0.1.0 it was not, and the
   `setValue` did not reach it (`useQuestion`, at `969daf0`).
-- **One question drawn twice.** More changes than that both places update.
+- **One question drawn twice**, or one key that a screen lists as two questions
+  that are both secret or both not. More changes than that both places update.
   0.1.0 kept one hook for a key, the last to run its effects (`attach` in
   `createResponseStore`, at `969daf0`). Only that one took what was entered,
   and for a secret question only its value was sent, and cleared after a
@@ -1834,3 +1836,19 @@ The record stays `proposed`.
   into, a copy added later takes it, removing one copy keeps it while another
   holds it, and a submit clears them all (`mounted`, `shareSecret` and
   `clearSecrets` in `createResponseStore`).
+- **A question under a key that held something else.** An answer that keeps the
+  screen, a draft's or a Back's say, can turn an element that takes no
+  response, such as a heading, into a question under the same key. In 0.1.0 the
+  element's hook outlived the change with the value it had, so a question that
+  is not secret was blank, or showed an older value, while a submit sent what
+  the server presents (`useQuestion`, at `969daf0`). The hook now starts afresh
+  there, as it does where a secret question becomes another (`useQuestion`).
+  That Note gives a rule for a question that is not secret, ruled by the
+  operator, 2027-01-01; that this item comes under it is this record's reading.
+- **A question of an earlier screen, still drawn.** Where a host goes on
+  drawing the `children` of a screen the Journey has left, a question there
+  that is not secret now shows what is entered in the later screen's question
+  of the same key, where that one is not secret either, as two hooks of one key
+  do (`mounted` in `createResponseStore`). In 0.1.0 it stayed as it was. What a
+  submit sends is the same. A rebuild of the state machine between the two
+  parts them. That this comes under the same rule is this record's reading too.
