@@ -1801,11 +1801,13 @@ The record stays `proposed`.
   to run its effects, whatever its type and whichever screen it was drawn for
   (`attach` in `createResponseStore`, `src/hooks/responses.ts`, 0.1.0's). Only
   that one could take what was entered, and only its value was sent, and
-  cleared, as a secret. Now every mounted hook is held, and what is entered in
-  one goes to all of its kind: for a secret question, those of the visit the
-  Journey is on; for another, every one on the same state machine, an earlier
-  screen's included (`mounted` in `createResponseStore`). A secret question
-  mounted later takes what the others hold as its effects run (`shareSecret`).
+  cleared, as a secret. Now every mounted hook is held, and what a `setValue`
+  records goes to each of the kind that the screen the Journey is on holds
+  under the key: to the secret questions of the visit the Journey is on, or
+  else to every question that is not secret on the same state machine, an
+  earlier screen's included (`mounted` in `createResponseStore`). A secret
+  question mounted later takes what the others hold as its effects run
+  (`shareSecret`).
 - **When a question counts.** 0.1.0 counted it from its passive effect to that
   effect's cleanup, which an `Activity` runs as it hides the question
   (`useQuestion` in `src/hooks/responses.ts`, 0.1.0's). Now it counts from the
@@ -1832,19 +1834,19 @@ The record stays `proposed`.
   that was a secret question's too, and what was set was dropped where it was
   not; or, where the question of that key was not secret by then, it reached
   that question's answer and its draft (`setResponse` in `createResponseStore`,
-  0.1.0's). Another question's `setValue` still goes by the key. So what is
-  typed into an earlier screen's text question that the host still draws goes
-  to a live secret question of its key on the same state machine, another
-  Journey's too, and is sent. In 0.1.0 it did only where the secret question's
-  hook was the last to run its effects; where the text question's was, it was
-  dropped.
+  0.1.0's). Another question's `setValue` still goes by the key, where the
+  screen the Journey is on holds a question of it. So what is typed into an
+  earlier screen's text question that the host still draws goes to a live
+  secret question of its key on the same state machine, another Journey's too,
+  and is sent. In 0.1.0 it did only where the secret question's hook was the
+  last to run its effects; where the text question's was, it was dropped.
 - **What a question starts from.** In 0.1.0 a hook read the value to start from
   once, as it was mounted, and went on with what it had (`useQuestion`,
   0.1.0's). Now it starts again where the Journey, the screen, the key or the
   state machine it is drawn for is another, where its key held an element that
   takes no response, and where its question turns secret or stops being so
-  (`useQuestion`): a secret question empty, another from the answer held for
-  its key on that screen, or else from the value presented for it (`initial` in
-  `createResponseStore`). That Note gives a rule for a question that is not
-  secret, ruled by the operator, 2027-01-01; that the cases in this item come
-  under it is this record's reading.
+  (`useQuestion`): a secret question empty, or with what another hook of it
+  holds, and another from the answer held for its key, or else from the value
+  presented for it (`initial` in `createResponseStore`). That Note gives a rule
+  for a question that is not secret, ruled by the operator, 2027-01-01; that a
+  question its screen lists once comes under it here is this record's reading.
