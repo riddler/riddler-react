@@ -1322,7 +1322,8 @@ says what the code does; where the two differ, the item is the one to read.
 That the record is corrected before the next release was ruled by the
 operator, 2026-12-31. The rest is this record's own reading, taken
 2027-01-01, and it decides nothing. Every cite of this package's code in this
-Note was read at `6bf8ab5`. The record stays `proposed`.
+Note was read at `6bf8ab5`, unless it names another commit. The record stays
+`proposed`.
 
 **When it was written**
 
@@ -1356,9 +1357,10 @@ The sentences this matters most to:
   fewer types is still sent the others, and each blocks its screen.
 - Decision 5, "shows it with the notice of Decision 7": the `Journey`
   component does.
-- Decision 6, "the responses read for a submit": the hooks read them. The
-  core's `submit` passes on what it is handed, a response to no question on
-  the screen included (`createJourneyMachine`).
+- Decision 6, "the responses read for a submit, a button's outcome": the React
+  bindings read these. The core's `submit` passes on the outcome and the
+  responses it is handed, a response to no question on the screen included
+  (`createJourneyMachine`).
 - Decision 9, "registering a component for each by hand": a host with no React
   names the type in `draws` and its set in `sets` (`JourneyMachineOptions`).
 - The opening's "the client sends a datetime as the instant", and Decision
@@ -1404,6 +1406,9 @@ The sentences this matters most to:
   | `draft_not_supported` | the error code `DRAFT_NOT_SUPPORTED` |
   | `transport` | anything else: another code or none, a null root answer, a status outside 2xx whatever its body holds, a body that is not a GraphQL response, a request that could not be made or got no answer |
 
+  An error code that is a name every JavaScript object has, such as
+  `constructor`, is given none of these kinds (`errorFor`).
+
 - What a rejection does to the Journey. `refused` makes it `refused`, and any
   other kind makes it `failed`, but for these: a submit or a Back rejected
   with `transport` keeps the drawn screen, a read of a waiting Journey
@@ -1433,8 +1438,10 @@ The sentences this matters most to:
   recorded hash (`verify` in `scripts/vendor.mjs`).
 - Decision 4, "one union discriminated on `type`, with a last member for an
   element of any other type": `RiddlerElement` is the union of riddler's
-  types; the last member, and a host's own types, are `JourneyElement`'s, as
-  the signatures give it (`src/core/elements.generated.ts`).
+  types, and is discriminated on `type`. The last member, and a host's own
+  types, are `JourneyElement`'s, as the signatures give it. That member's
+  `type` is any string, so a `JourneyElement` narrowed on `type` can still be
+  it (`src/core/elements.generated.ts`).
 - Decision 4's "Decision 7 applies to it", Decision 9's "a later riddler's,
   takes the fallback" and Consequences' "until then the fallback hides it,
   blocks the submit and leaves Back available": true of a screen that is
@@ -1456,7 +1463,7 @@ The sentences this matters most to:
   `src/core/guards.ts`), a `group` or a `row` whose `elements` is not a list
   (`areElements`), and a finding whose `code` or `message` is not a string,
   or whose `elementKey` is there and is neither a string nor null
-  (`isPayload`).
+  (`isPayload`). A finding's other fields are not checked.
 - Decision 10, "with the fields each requires": a field of an answer that the
   schema file lets be null may also be left out (`isAnswer`).
 - Decision 10, "at any depth": of a `group` or a `row`. What an element of
@@ -1521,9 +1528,10 @@ empty again after a submit".
   the core's snapshot holds no responses. The hooks' store holds them
   (`createResponseStore` in `src/hooks/responses.ts`), and the core is handed
   them for a submit or a draft (`JourneyMachine` in `src/core/journey.ts`).
-- Decisions 8 and 11, "that question's hook": it is `useQuestion`, exported
-  since (`src/hooks/question.ts`). With none mounted for a secret question,
-  `setResponse` drops the value (`setResponse` in `createResponseStore`).
+- Decision 8's "that question's own hook", and Decision 11's "that question's
+  hook": it is `useQuestion`, exported since (`src/hooks/question.ts`). With
+  none mounted for a secret question, `setResponse` drops the value
+  (`setResponse` in `createResponseStore`).
 - Decision 11, "`setValue`, which is `setResponse` for that element's key",
   and the signatures' comment on `setValue`: not so of a secret question,
   whose `setValue` is for one visit, as that Note says (`useQuestion`).
@@ -1545,10 +1553,20 @@ empty again after a submit".
   and the hooks call it where the host turned drafts on (`setResponse` in
   `createResponseStore`).
 - Decision 12, "what the visitor has typed is kept", and the Note on the
-  question hook, "A draft's answer that keeps the question keeps the value":
-  for a secret question, only where it stays in its place. One the registry
-  draws that the answer moves into or out of a `group` or a `row` is mounted
-  again and starts empty (`ElementList` in `src/hooks/elements.ts`).
+  question hook, "A draft's answer that keeps the question keeps the value": a
+  typed secret is kept only while the hook that holds it stays mounted
+  (`useQuestion`). An answer that leaves the question on the screen, a draft's
+  or findings a Back is refused with, can have the `Journey` component or a
+  default component mount it again, and it then starts empty, unless another
+  hook mounted for it holds the value. Examples, not all: the answer moves the
+  question into or out of a `group` or a `row` (`ElementList` in
+  `src/hooks/elements.ts`); the number of findings drawn above the elements
+  changes (`Journey` in each binding's `journey.ts`); on the DOM, a `group`
+  around it gains or loses its title (`DefaultGroup` in
+  `src/react/components.ts`). A host that calls `useQuestion` in a layout of
+  its own decides what stays mounted. What was entered in a question that is
+  not secret is kept through all of these, in the hooks' store
+  (`createResponseStore`).
 - Decision 12, "turned off for the rest of it", and the opening's "turned off
   for a Journey": the state machine that was answered so remembers it
   (`createJourneyMachine`). Where a changed option builds the state machine
@@ -1571,8 +1589,9 @@ empty again after a submit".
   background, asking once on return": the React bindings do it, through
   `useJourney` (`watchVisibility` in `src/react/visibility.ts`, `watchAppState`
   in `src/native/app-state.ts`, `createUseJourney`), and React Native's
-  `inactive` state pauses too. A host that drives `createJourneyMachine` itself
-  calls `pausePolling` and `resumePolling`.
+  `inactive` state pauses too. A read still in flight on the return stands for
+  that one (`resumePolling` in `createJourneyMachine`). A host that drives
+  `createJourneyMachine` itself calls `pausePolling` and `resumePolling`.
 
 **A datetime's zone**
 

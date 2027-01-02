@@ -21,4 +21,4 @@
 
 - What is typed into a `secret_question` is cleared as the Journey leaves the screen, even while a React `Suspense` hides the question; before, a Journey that came back to the screen could show the old value and send it, and a Back answered with another Journey's screen of the same key kept the value, and a submit sent it to that Journey.
 - A `secret_question` that an `Activity` hides is cleared after a submit like any other.
-- A submit's clear reaches only the screen visit it was made from, so a `secret_question` answered on another screen that submit drew, or in another Journey, keeps its value.
+- A submit's clear reaches only the screen visit it was made from, so it no longer empties a `secret_question` answered on another screen that submit drew, or in another Journey.
