@@ -1800,22 +1800,23 @@ The record stays `proposed`.
 - **Which questions of a key count.** 0.1.0 held one hook for a key, the last
   to run its effects, whatever its type and whichever screen it was drawn for
   (`attach` in `createResponseStore`, `src/hooks/responses.ts`, 0.1.0's). Only
-  that one took what was entered, and only its value was sent, and cleared, as
-  a secret. Now every mounted hook is held, and what is entered in one goes to
-  all of its kind: for a secret question, those of the visit the Journey is
-  on; for another, every one on the same state machine, an earlier screen's
-  included (`mounted` in `createResponseStore`). A secret question mounted
-  later takes what the others hold as its effects run (`shareSecret`).
+  that one could take what was entered, and only its value was sent, and
+  cleared, as a secret. Now every mounted hook is held, and what is entered in
+  one goes to all of its kind: for a secret question, those of the visit the
+  Journey is on; for another, every one on the same state machine, an earlier
+  screen's included (`mounted` in `createResponseStore`). A secret question
+  mounted later takes what the others hold as its effects run (`shareSecret`).
 - **When a question counts.** 0.1.0 counted it from its passive effect to that
   effect's cleanup, which an `Activity` runs as it hides the question
   (`useQuestion` in `src/hooks/responses.ts`, 0.1.0's). Now it counts from the
-  insertion effect of the update that mounts it to that effect's cleanup in
-  the update that removes it, and an `Activity` ends neither (`useQuestion` in
+  insertion effect of the update that mounts it to that effect's cleanup in the
+  update that removes it, and an `Activity` ends neither (`useQuestion` in
   `src/hooks/question.ts`). So a value set from a ref callback, a layout effect
   or a passive effect as the question mounts reaches the hook, and one set
-  while it is rendered, or from an insertion effect of its component, still
-  does not. A secret goes in the update that removes the last hook that holds it. The
-  limits that Note gives still hold, the second and the sixth above all.
+  while it is rendered, or from an insertion effect of a component the registry
+  draws, still does not. A secret goes in the update that removes the last hook
+  that holds it. The limits that Note gives still hold, the second and the
+  sixth above all.
 - **When a secret is cleared.** In 0.1.0 it went with its hook, or as a submit
   settled, from the one hook held for each key (`clearSecrets` in
   `createResponseStore`, 0.1.0's). Now it also goes as the answer is taken that
@@ -1827,17 +1828,23 @@ The record stays `proposed`.
 - **What a secret question's `setValue` reaches.** Its own hook, and through it
   the others of that visit, while that hook is mounted, its question is a
   secret one and the visit is the one it was handed out on (`typeSecret` in
-  `createResponseStore`). In 0.1.0 it reached the hook held for the key, or,
-  where the question of that key was not secret by then, that question's answer
-  and its draft (`setResponse` in `createResponseStore`, 0.1.0's). Another
-  question's `setValue` still goes by the key.
+  `createResponseStore`). In 0.1.0 it reached the hook held for the key where
+  that was a secret question's too, and what was set was dropped where it was
+  not; or, where the question of that key was not secret by then, it reached
+  that question's answer and its draft (`setResponse` in `createResponseStore`,
+  0.1.0's). Another question's `setValue` still goes by the key. So what is
+  typed into an earlier screen's text question that the host still draws goes
+  to a live secret question of its key on the same state machine, another
+  Journey's too, and is sent. In 0.1.0 it did only where the secret question's
+  hook was the last to run its effects; where the text question's was, it was
+  dropped.
 - **What a question starts from.** In 0.1.0 a hook read the value to start from
   once, as it was mounted, and went on with what it had (`useQuestion`,
-  0.1.0's). Now it starts again where the Journey, the key or the state machine
-  it is drawn for is another, where its key held an element that takes no
-  response, and where its question turns secret or stops being so
+  0.1.0's). Now it starts again where the Journey, the screen, the key or the
+  state machine it is drawn for is another, where its key held an element that
+  takes no response, and where its question turns secret or stops being so
   (`useQuestion`): a secret question empty, another from the answer held for
-  its key on that screen, or else from the value presented for it (`initial`
-  in `createResponseStore`). That Note gives a rule for a question that is not
-  secret, ruled by the operator, 2027-01-01; that the cases here come under it
-  is this record's reading.
+  its key on that screen, or else from the value presented for it (`initial` in
+  `createResponseStore`). That Note gives a rule for a question that is not
+  secret, ruled by the operator, 2027-01-01; that the cases in this item come
+  under it is this record's reading.
