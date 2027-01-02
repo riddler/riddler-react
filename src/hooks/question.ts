@@ -197,9 +197,10 @@ export function useQuestion(
         return;
       }
       // Through this hook's own registration, so a call kept past an unmount
-      // or another screen reaches no question.
+      // or another screen reaches no question. The store hears of it all the
+      // same, and drops the responses typed on a screen no longer drawn.
       const own = field.current;
-      if (own !== null && own.place === visit) store.typeSecret(key, own, next);
+      store.typeSecret(key, own?.place === visit ? own : null, next);
     },
     [store, visit, key, secret],
   );

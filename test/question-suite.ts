@@ -33,7 +33,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import type { JourneyElement } from "../src/core/elements.generated.js";
 import type { JourneyAnswer } from "../src/core/envelope.js";
-import { whenAnswered } from "../src/core/journey.js";
+import { type JourneySnapshot, whenAnswered } from "../src/core/journey.js";
 import { JourneyError, type JourneyTransport, type Responses } from "../src/core/transport.js";
 import { ElementList } from "../src/hooks/elements.js";
 import type { ElementProps, JourneyHandle, UseJourneyOptions } from "../src/hooks/types.js";
@@ -104,6 +104,7 @@ export interface Binding {
     element: JourneyElement,
   ): { value: unknown; setValue(value: unknown): void };
   Input(props: { value: string; onText(text: string): void }): ReactNode;
+  Journey(props: UseJourneyOptions): ReactNode;
 }
 
 type Question = ReturnType<Binding["useQuestion"]>;
@@ -189,7 +190,7 @@ function holdsPin(value: unknown, seen = new Set<unknown>()): boolean {
 }
 
 export function questionSuite(binding: Binding): void {
-  const { useJourney, useQuestion, Input } = binding;
+  const { useJourney, useQuestion, Input, Journey } = binding;
   const doc = (globalThis as unknown as { document: { createElement(tag: string): unknown } })
     .document;
   let root: Root;
@@ -223,9 +224,10 @@ export function questionSuite(binding: Binding): void {
 
   afterEach(async () => {
     await act(async () => root.unmount());
-    const logged = consoles.flatMap((spy) => spy.mock.calls);
+    const logged = consoles.reduce((count, spy) => count + spy.mock.calls.length, 0);
     vi.restoreAllMocks();
-    expect(logged).toEqual([]);
+    // True or false, since what was logged could be a typed value.
+    expect(logged === 0).toBe(true);
   });
 
   const handle = (): JourneyHandle => {
@@ -379,7 +381,7 @@ export function questionSuite(binding: Binding): void {
       });
       expect(input.value === typedPin).toBe(true);
       await submit();
-      expect(fake.responses()).toHaveLength(1);
+      expect(fake.sentKeys()).toHaveLength(1);
       expect(Object.keys(fake.responses()[0] ?? {})).toEqual(["library_pin"]);
       expect(fake.responses()[0]?.library_pin === typedPin).toBe(true);
       await answer(fake, payload(null, [finding]));
@@ -394,9 +396,9 @@ export function questionSuite(binding: Binding): void {
       internalsOf(handle())?.machine.subscribe(() => {
         snapshots.push(internalsOf(handle())?.machine.getSnapshot());
       });
-      expect(fake.of("draft")).toHaveLength(0);
+      expect(fake.of("draft").length).toBe(0);
       await type("name", "Ada");
-      expect(fake.of("draft")).toHaveLength(1);
+      expect(fake.of("draft").length).toBe(1);
       await answer(fake, details);
       expect(shows("pin", typedPin)).toBe(true);
 
@@ -477,7 +479,7 @@ export function questionSuite(binding: Binding): void {
         } catch (reason) {
           thrown = reason;
         }
-        expect(thrown).toBeInstanceOf(TypeError);
+        expect(thrown instanceof TypeError).toBe(true);
         expect((thrown as Error).message === "the handle was not answered by useJourney").toBe(
           true,
         );
@@ -608,7 +610,7 @@ export function questionSuite(binding: Binding): void {
       expect(handle().blocked).toBe(true);
       await type("pin", typedPin);
       await submit();
-      expect(fake.of("submit")).toHaveLength(0);
+      expect(fake.sentKeys()).toEqual([]);
       expect(shows("pin", typedPin)).toBe(true);
     });
 
@@ -618,7 +620,7 @@ export function questionSuite(binding: Binding): void {
       const { fake } = await onDetails();
       await run(() => handle().back());
       await submit();
-      expect(fake.of("submit")).toHaveLength(0);
+      expect(fake.sentKeys()).toEqual([]);
       expect(shows("pin", typedPin)).toBe(true);
       await run(() => fake.last().reject(new JourneyError("transport", "no answer")));
       expect(handle().status).toBe("screen");
@@ -737,6 +739,20 @@ export function questionSuite(binding: Binding): void {
         expect(fake.sentKeys()).toEqual([[]]);
         await act(async () => root.render(null));
       }
+    });
+
+    // Sabotage: a setter that tells the store nothing where its hook is at
+    // another visit turns this red: the next Journey is sent the response.
+    it("drops the last screen's other responses as a setter kept from it is called", async () => {
+      const lay: Lay = (one) => ask(one);
+      const { fake, options } = await onDetails({}, lay);
+      const kept = shown.get("pin")?.setValue;
+      await run(() => handle().setResponse("first_name", "Ada"));
+      await render({ ...options, journey: "journey-2" }, lay);
+      await run(() => kept?.(secondPin));
+      await answer(fake, details);
+      await submit();
+      expect(fake.sentKeys()).toEqual([[]]);
     });
 
     // Sabotage: leaving the Journey out of the place turns this red.
@@ -1039,6 +1055,29 @@ export function questionSuite(binding: Binding): void {
       expect(fake.calls.some((call) => holdsPin(call.request))).toBe(false);
     });
 
+    // Sabotage: typing that does not ask whether the drawn question is still a
+    // secret one turns this red: the next draft's answer finds the value held.
+    it("takes nothing typed while a draft presents the key as another type, before React draws it", async () => {
+      const { fake } = await onDetails({ drafts: true });
+      const open = { type: "text_question", key: "library_pin", label: "PIN" };
+      await act(async () => {
+        for (const element of [open, pin]) {
+          handle().setResponse("first_name", `Ada ${fake.of("draft").length}`);
+          await settled();
+          fake.last().resolve(screenOf("patron_details", [firstName, element]));
+          await settled();
+          if (element === open) {
+            renders = [];
+            shown.get("pin")?.setValue(secondPin);
+          }
+        }
+      });
+      expect(fake.of("draft").length).toBe(2);
+      expect(renders.some((one) => holdsPin(one.value))).toBe(false);
+      await submit();
+      expect(fake.sentKeys()).toEqual([["first_name"]]);
+    });
+
     it("keeps what was typed through a draft's answer and the host's own renders", async () => {
       const { fake, options } = await onDetails({ drafts: true });
       await type("name", "Ada");
@@ -1056,7 +1095,7 @@ export function questionSuite(binding: Binding): void {
       await type("pin", typedPin);
       expect(shows("pin", typedPin)).toBe(true);
       await submit();
-      expect(fake.responses()).toHaveLength(1);
+      expect(fake.sentKeys()).toHaveLength(1);
       expect(fake.responses()[0]?.library_pin === typedPin).toBe(true);
       await answer(fake, payload(null, [finding]));
       expect(shows("pin", undefined)).toBe(true);
@@ -1457,6 +1496,114 @@ export function questionSuite(binding: Binding): void {
     });
   });
 
+  // In the package's own `Journey`. Such a call reaches no question, but the
+  // store hears of it, and drops what was typed on a screen no longer drawn.
+  describe("a secret question's setValue called after its screen or component is gone", () => {
+    const go = { type: "button", key: "go", label: "Go", outcome: "details_submitted" };
+    const asked = screenOf("patron_details", [{ ...firstName, value: "" }, pin, go]);
+    const bare = screenOf("card_choice", [heading, go]);
+    const waiting = { __typename: "JourneyWaiting", reason: "card_printing", retryAfterMs: 1 };
+    const Named = (props: ElementProps): ReactNode => {
+      shown.set("name", props);
+      return null;
+    };
+    /** Empties itself as it unmounts, as a host's component may. */
+    const Tidy = (props: ElementProps): ReactNode => {
+      const { setValue } = props;
+      shown.set("pin", props);
+      useEffect(() => () => setValue(undefined), [setValue]);
+      return null;
+    };
+    const Plain = (props: ElementProps): ReactNode => {
+      shown.set("pin", props);
+      return null;
+    };
+    const press = (label: string) =>
+      run(() => {
+        const buttons = Array.from(container.querySelectorAll("button")) as {
+          textContent: string;
+          click(): void;
+        }[];
+        const button = buttons.find((each) => each.textContent === label);
+        if (!button) throw new Error("the Journey drew no such button");
+        button.click();
+      });
+    type Fake = ReturnType<typeof heldTransport>;
+    type Draw = (journey: string) => Promise<void>;
+    /** Each way from the screen to one with the same key; `gone` is called once the first is gone. */
+    const paths: [string, (fake: Fake, draw: Draw, gone: () => Promise<void>) => Promise<void>][] =
+      [
+        [
+          "another Journey's screen",
+          async (fake, draw, gone) => {
+            await draw("journey-2");
+            await gone();
+            await answer(fake, asked);
+            expect(fake.last().request.journey).toBe("journey-2");
+          },
+        ],
+        [
+          "a waiting answer",
+          async (fake, _draw, gone) => {
+            await press("Go");
+            await answer(fake, payload(waiting as unknown as JourneyAnswer));
+            await gone();
+            await act(() => vi.waitFor(() => expect(fake.of("read").length).toBe(2)));
+            await answer(fake, asked);
+          },
+        ],
+        [
+          "a screen with no questions, and a Back",
+          async (fake, _draw, gone) => {
+            await press("Go");
+            await answer(fake, payload(bare));
+            await gone();
+            await press("Back");
+            await answer(fake, payload(asked));
+          },
+        ],
+      ];
+
+    // Sabotage: a call that returns before the store hears of it turns these
+    // red: what was typed into the text question is shown and sent again.
+    it.each(
+      paths.flatMap(([by, go]) =>
+        ["by its own cleanup", "late"].map((how) => [how, by, go] as const),
+      ),
+    )(
+      "%s drops the screen's other responses, through %s, and records nothing",
+      async (how, _by, go) => {
+        const fake = heldTransport();
+        const components = {
+          text_question: Named,
+          secret_question: how === "late" ? Plain : Tidy,
+        } as NonNullable<UseJourneyOptions["components"]>;
+        const polling = { floorMs: 1 };
+        const draw: Draw = (journey) =>
+          act(async () => {
+            const { transport } = fake;
+            root.render(createElement(Journey, { transport, journey, components, polling }));
+            await settled();
+          });
+        await draw("journey-1");
+        await answer(fake, asked);
+        await type("name", "Ada");
+        await type("pin", typedPin);
+        expect([shows("name", "Ada"), shows("pin", typedPin)]).toEqual([true, true]);
+        const kept = shown.get("pin")?.setValue;
+        await go(fake, draw, async () => {
+          if (how === "late") await run(() => kept?.(secondPin));
+        });
+        expect([shows("name", ""), shows("pin", undefined)]).toEqual([true, true]);
+        await run(() => kept?.(secondPin));
+        expect([shows("name", ""), shows("pin", undefined)]).toEqual([true, true]);
+        await press("Go");
+        const [sent = {}] = fake.responses().slice(-1);
+        expect([Object.keys(sent), sent.first_name === ""]).toEqual([["first_name"], true]);
+      },
+    );
+  });
+
   // React 18's legacy root draws each change in the call that makes it, so what
   // a component throws as it is drawn comes back to whoever made the change.
   describe.skipIf(!renderLegacy)(
@@ -1479,6 +1626,13 @@ export function questionSuite(binding: Binding): void {
       );
 
       const pause = () => new Promise((done) => setTimeout(done, 20));
+      /** Holds that the Journey drew the next screen, and that nothing failed it. */
+      const stillOnCard = (snapshot: JourneySnapshot | undefined) =>
+        expect([
+          snapshot?.status === "screen",
+          snapshot?.answer === card,
+          snapshot?.error === null,
+        ]).toEqual([true, true, true]);
 
       async function emptiedBy(
         lay: Lay,
@@ -1539,7 +1693,7 @@ export function questionSuite(binding: Binding): void {
           ];
         });
         expect(text).toBe("card_choice");
-        expect(snapshot).toMatchObject({ status: "screen", answer: card, error: null });
+        stillOnCard(snapshot);
       });
 
       // Sabotage: calling what a hearer left to do with no guard turns this red:
@@ -1548,7 +1702,7 @@ export function questionSuite(binding: Binding): void {
         const { snapshot } = await goesBack(
           pinning((one) => createElement(Alone, { handle: one })),
         );
-        expect(snapshot).toMatchObject({ status: "screen", answer: card, error: null });
+        stillOnCard(snapshot);
       });
 
       // Sabotage: having React draw what a rebuild emptied with no guard turns
@@ -1570,7 +1724,7 @@ export function questionSuite(binding: Binding): void {
             await pause();
           });
           expect(shows("pin", undefined)).toBe(true);
-          expect(rejected).toEqual([]);
+          expect(rejected.length).toBe(0);
         } finally {
           process.off("unhandledRejection", onRejected);
         }
@@ -1615,6 +1769,27 @@ export function questionSuite(binding: Binding): void {
       await submit();
       await answer(fake, payload(null, [finding]));
       expect([shows("pin", undefined), shows("second", undefined)]).toEqual([true, true]);
+    });
+
+    // Sabotage: sharing with every hook of the key, and not with those at the
+    // visit the machine is on alone, turns this red.
+    it("hand nothing to a question still drawn from a handle of the last screen", async () => {
+      let first: JourneyHandle | null = null;
+      const lay =
+        (...names: string[]): Lay =>
+        (one) => {
+          if (first === null && one.answer !== null) first = one;
+          return [ask(first ?? one, "kept"), ...names.map((name) => ask(one, name))];
+        };
+      const { fake, options } = await onDetails({}, lay("pin"));
+      await run(() => handle().back());
+      await answer(fake, payload(card));
+      await type("pin", secondPin);
+      renders = [];
+      await render(options, lay("pin", "later"));
+      expect(shows("later", secondPin)).toBe(true);
+      expect(shows("kept", undefined)).toBe(true);
+      expect(renders.some((one) => one.name === "kept" && holdsPin(one.value))).toBe(false);
     });
 
     it("hold one response where the question is not secret", async () => {
