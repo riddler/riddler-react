@@ -5,7 +5,7 @@
 ### Changed
 
 - A `secret_question` that a React `Activity` hides is sent in a submit made while it is hidden; it was left out before.
-- A `secret_question`'s `setValue`, kept after its screen or its component is gone, records nothing, except in the last case that Note lists. Another question's still records under its key, as before, and so reaches a later question of that key, a `secret_question` included.
+- A `secret_question`'s `setValue`, kept after its screen or its component is gone, records nothing; the exception, before React 19.2, is a question removed while a `Suspense` hides it, until React runs the effects of that removal. Another question's still records under its key, as before, until a change of an option that restarts the Journey, and so reaches a later question of that key, a `secret_question` included.
 - A `secret_question`'s `setValue` is a new function on each visit to its screen, so list it in an effect's dependencies.
 - A custom component that sets a `secret_question`'s value as it mounts now has it sent; it was dropped before. In development under `StrictMode` before React 19.2, a component whose own cleanup empties the value can still have it dropped.
 - What is typed into a `secret_question` is cleared as soon as an answer, a draft's included, no longer holds that question, so the visitor types it again if the question returns; it could be kept before.
@@ -19,6 +19,6 @@
 
 ### Fixed
 
-- What is typed into a `secret_question` is cleared as the Journey leaves the screen, even while a React `Suspense` hides the question; before, a Journey that came back to the screen could show the old value and send it.
+- What is typed into a `secret_question` is cleared as the Journey leaves the screen, even while a React `Suspense` hides the question; before, a Journey that came back to the screen could show the old value and send it, and a Back answered with another Journey's screen of the same key kept the value, and a submit sent it to that Journey.
 - A `secret_question` that an `Activity` hides is cleared after a submit like any other.
 - A submit's clear reaches only the screen visit it was made from, so a `secret_question` answered on another screen that submit drew, or in another Journey, keeps its value.
